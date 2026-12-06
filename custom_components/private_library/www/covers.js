@@ -44,12 +44,12 @@ export async function decodeCoverImage(source) {
   }
 }
 
-export async function shrinkCover(source) {
-  if (typeof source !== "string" || !source) throw new Error("Coverbild fehlt.");
+export async function shrinkCover(source, maxEncoded = MAX_ENCODED) {
+  if (!(source instanceof Blob) && (typeof source !== "string" || !source)) throw new Error("Coverbild fehlt.");
   // Preserve already-small JPEG/PNG/WebP without recompression.
-  if (/^data:image\/(?:jpeg|png|webp);base64,/i.test(source)) {
+  if (typeof source === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(source)) {
     const size = Math.floor((source.length-source.indexOf(",")-1)*3/4);
-    if (size <= MAX_IMAGE_BYTES && source.length <= MAX_ENCODED) return source;
+    if (size <= MAX_IMAGE_BYTES && source.length <= maxEncoded) return source;
   }
   const photo = await decodeCoverImage(source);
   const originalWidth = photo.naturalWidth || photo.width;
@@ -65,7 +65,7 @@ export async function shrinkCover(source) {
     for (const type of ["image/webp","image/jpeg"]) {
       for (const quality of [.85,.7,.55,.4,.28,.18,.1]) {
         const result=canvas.toDataURL(type,quality);
-        if(result.startsWith("data:"+type) && result.length<=MAX_ENCODED) {
+        if(result.startsWith("data:"+type) && result.length<=maxEncoded) {
           if (typeof photo.close === "function") photo.close();
           return result;
         }

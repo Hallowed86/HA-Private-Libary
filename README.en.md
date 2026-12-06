@@ -1,6 +1,6 @@
 # Private Library for Home Assistant
 
-[Deutsche Dokumentation](README.md) · [MIT license](LICENSE)
+[Deutsche Dokumentation](README.md) · [MIT license](LICENSE) · [Changelog](CHANGELOG.md)
 
 ![Mountain panorama from the library](custom_components/private_library/www/illustrations/hero-mountains.webp)
 
@@ -19,6 +19,30 @@ Private Library adds a shared book collection, book calendar and reading tracker
 ![Illustration of the growing library](custom_components/private_library/www/illustrations/approved-fantasy-room.webp)
 
 *The book room in the integration grows with your collection.*
+
+## What's new in v1.1.0
+
+### Book subscriptions and waitlists
+
+Open **Book subscriptions** at the top of the library. Use **Status** to switch between active subscriptions, waitlists and cancelled subscriptions. In **Edit**, you can set the standard monthly cost, skip limits for a rolling twelve-month period and for consecutive skips, and a monthly deadline. Choose **Log month** to record **Skip**, **Keep** or **Sold**. For paid months, you can enter the amount and payment date. A confirmation appears if a skip exceeds a configured rule.
+
+The **Waitlists** card opens the waitlist directly. Use **Add waitlist entry** to record the provider or subscription, your join date and the expected invitation month. Once accepted, switch the entry to an active subscription through **Edit → Status**.
+
+### Preorders and book spending
+
+Choose **Preorders → Add preorder** to record the cost, order date, early access, shipping status, estimated delivery month or range, notes and issues. Shipping status changes appear in the status history.
+
+When adding or editing a book, open **Purchase** to enter an optional price and purchase date. If the book came from a preorder or subscription month, select it under **Purchase link**. **Statistics → Book spending and subscription decisions** shows monthly and annual totals in EUR. Linked books count through their associated purchase. Cancelled preorders and skipped subscription months are excluded from spending.
+
+### Dashboard cards, view switcher and custom shelf images
+
+Use **Customize cards** to show, hide or drag dashboard cards into a different order. The **Switch view** button next to it cycles through the cover gallery, list, shelf with covers, spines and sprayed edges. Shelf views keep volumes in the same series together.
+
+In the book editor, go to **Cover** to choose an image file or take a photo for each spine and sprayed edge. If no custom image is available, the shelf uses a generated illustration with the book title. On iPhone, the centered plus between **Calendar** and **Tracker** opens the add-book form.
+
+### JSON backup
+
+Under **Options → Data & security → Import & backup**, you can save books with their custom images, subscriptions and preorders as JSON. Restoring an older JSON backup without purchase data restores the books and keeps your current subscriptions and preorders.
 
 ## Screenshots from Home Assistant
 

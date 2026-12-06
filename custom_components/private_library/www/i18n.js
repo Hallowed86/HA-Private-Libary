@@ -1,4 +1,4 @@
-import english from "./i18n-en.js?v=1.0.0";
+import english from "./i18n-en.js?v=1.1.0";
 
 let language = "de";
 

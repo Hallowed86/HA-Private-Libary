@@ -1,4 +1,4 @@
-import {tr, ui as localizeHtml, markup, uiLocale} from "./i18n.js?v=1.0.0";
+import {tr, ui as localizeHtml, markup, uiLocale} from "./i18n.js?v=1.1.0";
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
 })[char]);

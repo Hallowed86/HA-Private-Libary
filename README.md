@@ -20,6 +20,30 @@
 
 *Das Bücherzimmer ist Teil der Integration und wächst mit der Sammlung.*
 
+## Neu in v1.1.0
+
+### Buch-Abos und Wartelisten
+
+Öffne oben in der Bibliothek **Buch-Abos**. Unter **Status** wechselst du zwischen aktiven Abos, Wartelisten und gekündigten Abos. Über **Bearbeiten** legst du bei einem Abo den monatlichen Richtpreis, Skip-Grenzen für zwölf Monate und aufeinanderfolgende Skips sowie einen monatlichen Stichtag fest. Unter **Monat erfassen** wählst du **Skip**, **Behalten** oder **Verkauft**. Für bezahlte Monate kannst du Betrag und Zahlungsdatum speichern. Beim Überschreiten einer Skip-Regel erscheint eine Rückfrage.
+
+Die Karte **Wartelisten** öffnet die Warteliste direkt. Wähle **Wartelistenplatz hinzufügen**, um den Anbieter oder das Abo, dein Eintragungsdatum und den erwarteten Einladungsmonat zu erfassen. Bei einer Aufnahme kannst du den Eintrag über **Bearbeiten → Status** auf ein aktives Abo umstellen.
+
+### Vorbestellungen und Buchausgaben
+
+Über **Vorbestellungen → Vorbestellung hinzufügen** erfasst du Kosten, Bestelldatum, Early Access, Versandstatus, den erwarteten Liefermonat oder ein Lieferfenster sowie Notizen und Probleme. Änderungen am Versandstatus erscheinen im Statusverlauf.
+
+Beim Hinzufügen oder Bearbeiten eines Buchs findest du unter **Kauf** den optionalen Kaufpreis und das Kaufdatum. Gehört das Buch zu einer Vorbestellung oder einem Abo-Monat, wähle den passenden Eintrag unter **Kaufzuordnung**. **Statistik → Buchausgaben und Abo-Entscheidungen** zeigt die Monats- und Jahressummen in EUR. Verknüpfte Bücher zählen über den zugeordneten Kauf. Stornierte Vorbestellungen und übersprungene Abo-Monate werden bei den Ausgaben ausgelassen.
+
+### Karten, Ansichtswechsel und eigene Regalbilder
+
+Unter **Karten anpassen** blendest du Dashboard-Karten ein oder aus und ordnest sie per Ziehen neu an. **Ansicht wechseln** daneben schaltet durch Cover-Galerie, Liste, Regal mit Cover, Buchrücken und Farbschnitt. Die Regalansichten halten Bände derselben Reihe zusammen.
+
+Im Buchformular kannst du unter **Cover** für Buchrücken und Farbschnitt jeweils eine Bilddatei auswählen oder ein Foto aufnehmen. Wenn kein eigenes Bild hinterlegt ist, erzeugt die Regalansicht eine Darstellung mit dem Buchtitel. Auf dem iPhone öffnet das mittige Plus zwischen **Kalender** und **Tracker** das Buchformular.
+
+### JSON-Backup
+
+Unter **Optionen → Daten & Sicherheit → Import & Backup** sicherst du Bücher einschließlich eigener Bilder sowie Abos und Vorbestellungen als JSON. Beim Wiederherstellen eines älteren JSON-Backups ohne Kaufdaten werden die Bücher wiederhergestellt und vorhandene Abos und Vorbestellungen beibehalten.
+
 ## Ansichten aus Home Assistant
 
 Die Screenshots stammen aus der laufenden Integration. Einzelne Beschriftungen können je nach Version abweichen.

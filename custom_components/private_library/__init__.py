@@ -18,7 +18,9 @@ from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
+from .backup import BACKUP_LIMIT, StagedRestoreView
 from .planner import PlannerView, is_german
+from .purchases import apply_purchase_change, iso_day, normalize_purchases, price
 
 DOMAIN = "private_library"
 ROOT = "/api/private_library"
@@ -31,6 +33,16 @@ CONFIG_SCHEMA = vol.Schema({
 }, extra=vol.ALLOW_EXTRA)
 
 
+def valid_book_purchase(book):
+    try:
+        price(book.get("purchase_price", ""))
+        if book.get("purchase_date"):
+            iso_day(book["purchase_date"])
+        return True
+    except ValueError:
+        return False
+
+
 def valid_book(book):
     """Validate persisted records, including inline image types."""
     return (
@@ -39,9 +51,11 @@ def valid_book(book):
         and isinstance(book.get("title"), str)
         and bool(book["title"].strip())
         and all(isinstance(value, str) for value in book.values())
-        and (
-            not book.get("cover")
-            or re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+", book["cover"])
+        and valid_book_purchase(book)
+        and all(
+            not book.get(key)
+            or re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+", book[key])
+            for key in ("cover", "spine_image", "edge_image")
         )
     )
 
@@ -102,6 +116,7 @@ async def async_setup_library(hass):
     inventory = InventoryView(hass, store, state)
     hass.http.register_view(inventory)
     hass.http.register_view(InventoryPatchView(inventory))
+    hass.http.register_view(StagedRestoreView(inventory))
     inventory.planner = await PlannerView.setup(hass, inventory)
     source_store = Store(hass, 1, DOMAIN + "_sources", private=True)
     settings = await source_store.async_load() or {"open_library": True, "google_books": False, "google_key": ""}
@@ -123,7 +138,7 @@ async def async_setup_library(hass):
         frontend_url_path="private-library",
         sidebar_title="Bibliothek" if is_german(hass) else "Library",
         sidebar_icon="mdi:bookshelf",
-        module_url=f"{ROOT}/assets/panel.js?v=1.0.0",
+        module_url=f"{ROOT}/assets/panel.js?v=1.1.0",
         require_admin=False,
         config={},
         config_panel_domain=DOMAIN,
@@ -160,14 +175,20 @@ class InventoryView(HomeAssistantView):
         return self.json(self.state)
 
     async def post(self, request):
+        chunks = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            chunks.extend(chunk)
+            if len(chunks) > BACKUP_LIMIT:
+                return self.json({"message": "Datei zu groß (max. 100 MiB)."}, 413)
         try:
-            # Stream with a bound independent of the HTTP application's default.
-            chunks = bytearray()
-            async for chunk in request.content.iter_chunked(65536):
-                chunks.extend(chunk)
-                if len(chunks) > 100 * 1024**2:
-                    return self.json({"message": "Datei zu groß (max. 100 MiB)."}, 413)
             payload = json.loads(chunks)
+        except ValueError:
+            return self.json({"message": "Ungültige Bibliotheksdaten."}, 400)
+        return await self.restore(payload)
+
+    async def restore(self, payload):
+        """Validate and atomically replace an inventory from a complete backup."""
+        try:
             books = payload["books"]
             ignored = payload["ignored"]
             if (
@@ -177,17 +198,20 @@ class InventoryView(HomeAssistantView):
                 or not isinstance(ignored, list)
             ):
                 raise ValueError
+            purchases = normalize_purchases(payload["purchases"]) if "purchases" in payload else None
             ids = {book["id"] for book in books}
             if not all(valid_pair(pair, ids) for pair in ignored):
                 raise ValueError
-        except (KeyError, TypeError, ValueError):
+        except (AttributeError, KeyError, TypeError, ValueError):
             return self.json({"message": "Ungültige Bibliotheksdaten."}, 400)
         # Older JSON backups may still contain SuB; never restore that retired value.
         books, _ = normalize_reading_statuses(books)
         async with self.lock:
             if payload.get("revision") != self.state["revision"]:
                 return self.json({"message": "Der Bestand wurde auf einem anderen Gerät geändert. Bitte aktualisieren und erneut speichern."}, 409)
-            next_state = {"revision": self.state["revision"] + 1, "books": books, "ignored": ignored}
+            next_state = {**self.state, "revision": self.state["revision"] + 1, "books": books, "ignored": ignored}
+            if purchases is not None:
+                next_state["purchases"] = purchases
             await self.store.async_save(next_state)
             self.state = next_state
         self.hass.states.async_set(
@@ -253,16 +277,27 @@ class InventoryPatchView(HomeAssistantView):
             ids = set(books)
             if not isinstance(ignored,list) or not all(valid_pair(pair,ids) for pair in ignored):
                 return self.json({"message": "Ungültige Duplikatverknüpfung."}, 400)
-            next_state = {"revision": inventory.state["revision"]+1,
+            next_state = {**inventory.state, "revision": inventory.state["revision"] + 1,
                           "books": list(books.values()), "ignored": ignored}
+            if "purchase_change" in payload:
+                try:
+                    next_state["purchases"] = apply_purchase_change(
+                        inventory.state.get("purchases", {}), payload["purchase_change"], books.values()
+                    )
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    message = ("Ungültiger oder mit einem Buch verknüpfter Kauf."
+                               if is_german(inventory.hass) else "Invalid purchase or linked to a book.")
+                    return self.json({"message": message}, 400)
             await inventory.store.async_save(next_state)
             inventory.state = next_state
         inventory.hass.states.async_set(
             "sensor.private_library_books",len(books),
             {"friendly_name": "Bibliothek – Bücher", "icon": "mdi:bookshelf"},
         )
-        await inventory.sync_planner()
-        return self.json({"revision": next_state["revision"]})
+        if updated or deleted:
+            await inventory.sync_planner()
+        return self.json({"revision": next_state["revision"],
+                          **({"purchases": next_state["purchases"]} if "purchase_change" in payload else {})})
 
 
 class UserThemesView(HomeAssistantView):

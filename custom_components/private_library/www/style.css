@@ -786,8 +786,8 @@ dialog#camera:has(.isbn-camera-tools) #manualApply{background:#02bdd4;border-col
 /* v0.9.0 – accepted navigation, dashboard, editor and book-details behavior. */
 .hero-actions .options-anchor,.utility,.library-heading #scanQuick{display:none!important}
 .hero .subtitle{max-width:35rem}
-.stats-edit-actions{display:flex;justify-content:flex-end;margin:-14px 0 17px}
-.stats-edit-actions #editStats{border:1px solid #285566;border-radius:10px;background:#126f90;color:#eaf8fc;padding:8px 13px;font-size:12px;font-weight:650;min-height:34px}
+.stats-edit-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;margin:-14px 0 17px}
+.stats-edit-actions :is(#editStats,#cycleBookView){border:1px solid #285566;border-radius:10px;background:#126f90;color:#eaf8fc;padding:8px 13px;font-size:12px;font-weight:650;min-height:34px}
 .stats .stat{padding:0;touch-action:pan-y;min-height:114px}
 .stats .stat-hit{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;width:100%;height:100%;min-height:114px;padding:11px 13px;background:transparent;color:inherit;border:0;text-align:left;box-shadow:none}
 .stats .stat-number{font-size:24px;line-height:1;font-weight:800;color:white}
@@ -1537,7 +1537,7 @@ main.library-shell{width:100%;max-width:none;min-width:0;margin:0 auto;padding-i
   }
   :host .stats .stat-checkbox{top:3px!important;right:3px!important;transform:scale(.83);transform-origin:top right}
   :host .stats-edit-actions{margin:0 0 12px!important}
-  :host .stats-edit-actions #editStats{min-height:30px!important;padding:5px 10px!important;font-size:11px!important}
+  :host .stats-edit-actions :is(#editStats,#cycleBookView){min-height:30px!important;padding:5px 10px!important;font-size:11px!important}
 }
 @media(max-width:360px){
   :host .stats{gap:6px!important}
@@ -2254,3 +2254,129 @@ dialog#dialog .reminder-settings label.reminder-device{display:flex;flex-directi
 .reminder-device:has(:checked){background:var(--accent-light)}
 .reminder-settings .reminder-timing{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:end;gap:8px}
 .reminder-settings [data-prefs-status]:empty{display:none}
+
+:host .library-bottom-nav .mobile-nav-label{display:none}
+:host .library-bottom-nav .mobile-single-line{display:contents}
+@media(max-width:650px){
+  :host .library-bottom-nav{
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr)) 44px repeat(3,minmax(0,1fr));
+    align-items:center;
+    padding-inline:4px;
+    box-sizing:border-box;
+  }
+  :host .library-bottom-nav .desktop-nav-label{display:none}
+  :host .library-bottom-nav :is(.mobile-nav-label,.mobile-single-line){
+    display:block;
+    white-space:nowrap;
+    overflow-wrap:normal;
+    font:inherit;
+    height:auto;
+    line-height:1.2;
+  }
+  :host .library-bottom-nav button:not(.nav-add){font-size:clamp(8px,2.4vw,12px);min-height:44px}
+  :host .library-bottom-nav .nav-add{width:44px;min-width:44px;margin:0}
+}
+
+.purchase-toolbar{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.purchase-toolbar button{min-height:44px}
+.purchase-form,.purchase-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.purchase-form label,.purchase-toolbar label{display:grid;gap:5px;min-width:0}
+.purchase-form :is(input,textarea,select){width:100%;min-width:0;box-sizing:border-box}
+.purchase-form textarea{min-height:92px}
+.purchase-form :is(label:has(textarea),.editor-toolbar,.purchase-hint){grid-column:1/-1}
+.purchase-details>div{min-width:0}
+.purchase-details dt,.purchase-list small{color:var(--secondary-text-color,#65747b)}
+.purchase-details dd{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.purchase-list{display:grid;gap:8px;margin-block:12px}
+.purchase-list button{text-align:start;display:grid;gap:4px;overflow-wrap:anywhere}
+.purchase-section{min-width:0;padding:12px}
+.purchase-table{overflow:auto}
+.purchase-table table{border-collapse:collapse;min-width:100%;font-variant-numeric:tabular-nums}
+.purchase-table :is(th,td){white-space:nowrap;padding:8px;text-align:right;border-bottom:1px solid var(--divider-color,#7776)}
+.purchase-table th:first-child{text-align:left}
+.purchase-table tfoot{font-weight:bold}
+.purchase-history{padding-inline-start:24px}
+@media(max-width:450px){
+  .purchase-section{padding:8px}
+  .purchase-form{grid-template-columns:minmax(0,1fr)}
+}
+.alternative-shelf{display:grid;gap:10px;min-width:0;scroll-margin-block:14px}
+.alternative-shelf section{min-width:0}
+.alternative-shelf h3{margin:8px 0}
+.shelf-row{
+  display:flex;
+  align-items:stretch;
+  gap:4px;
+  max-width:100%;
+  overflow-x:auto;
+  padding:4px 4px 8px;
+  border-bottom:5px solid var(--user-accent,#16746a);
+}
+.shelf-row .book-tile{width:118px;flex:none;min-width:0}
+.shelf-row:not([data-face="cover"]) .book-tile{width:clamp(54px,12vw,76px)}
+.shelf-row:not([data-face="cover"]) .book-meta{display:none}
+.shelf-row:not([data-face="cover"]) .book-cover{height:170px;width:100%;aspect-ratio:auto}
+.shelf-row .list-location{display:none}
+.shelf-face{
+  width:100%;
+  height:100%;
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:linear-gradient(90deg,#0007,transparent 23%,#0004),hsl(var(--shelf-hue) 38% 36%);
+  color:white;
+}
+.shelf-face.edge{
+  background:repeating-linear-gradient(#0000 0 3px,#0002 3px 4px),hsl(var(--shelf-hue) 42% 42%);
+}
+.shelf-face span{
+  writing-mode:vertical-rl;
+  max-height:95%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  text-shadow:0 1px 3px black;
+}
+.shelf-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+
+.purchase-form .purchase-used{grid-column:1/-1;margin-block:0}
+dialog#dialog .editor-shelf-images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
+dialog#dialog .editor-shelf-images>section{min-width:0;border-top:1px solid var(--line);padding-top:12px}
+dialog#dialog .editor-shelf-images h4{margin:0 0 10px}
+dialog#dialog .editor-shelf-image-body{display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;margin-bottom:10px}
+dialog#dialog .editor-shelf-preview{height:138px;overflow:hidden;border-radius:6px}
+dialog#dialog .editor-shelf-preview .shelf-face{display:flex}
+dialog#dialog .editor-shelf-preview span{font-size:11px}
+@media(max-width:600px){
+  dialog#dialog .editor-shelf-images{grid-template-columns:minmax(0,1fr)}
+}
+
+@media(min-width:651px){
+  :host .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
+  :host .stats .stat{min-width:0}
+}
+@media(min-width:900px){
+  :host .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:1101px){
+  :host .stats{grid-template-columns:repeat(var(--stat-desktop-columns,8),minmax(0,1fr))}
+}
+
+.stats .stat[data-stat-name="Buch-Abos"]{--stat-scene:url("illustrations/dashboard-subscriptions.webp");--stat-tint:219,240,229}
+.stats .stat[data-stat-name="Vorbestellungen"]{--stat-scene:url("illustrations/dashboard-preorders.webp");--stat-tint:252,231,209}
+.stats .stat[data-stat-name="Wartelisten"]{--stat-scene:url("illustrations/dashboard-waitlists.webp");--stat-tint:234,232,254}
+:host .stats .stat:is([data-stat-name="Buch-Abos"],[data-stat-name="Vorbestellungen"],[data-stat-name="Wartelisten"]){
+  background-image:linear-gradient(95deg,#071d2be8,#10262e4d),var(--stat-scene)!important;
+  background-position:center,right center;
+  background-size:cover;
+}
+:host(:not([data-dark])) .stats .stat:is([data-stat-name="Buch-Abos"],[data-stat-name="Vorbestellungen"],[data-stat-name="Wartelisten"]){
+  background-image:linear-gradient(95deg,rgba(var(--stat-tint),.95),rgba(var(--stat-tint),.43)),var(--stat-scene)!important;
+}
+
+.stats-edit-actions #cycleBookView{display:inline-flex;align-items:center;gap:6px;background:var(--card);color:var(--ink);border-color:var(--line)}
+
+.purchase-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1;gap:inherit}
+@media(max-width:450px){.purchase-fields{grid-template-columns:minmax(0,1fr)}}

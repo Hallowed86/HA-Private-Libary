@@ -1,8 +1,12 @@
-import {tr, ui as localizeHtml, markup, setLanguage, uiLocale} from "./i18n.js?v=1.0.0";
-import {showBookCalendar, showReadingTracker, showReminderSettings, showTrackerDisplaySettings, renderTrackerStatistics} from "./planner.js?v=1.0.0";
-import {fields, canonicalIsbn, duplicatePairs, pairKey, parseCsv, exportCsv, importConflicts} from "./data.js?v=1.0.0";
-import {frame, scanBarcode, detectCover, cropCover} from "./camera.js?v=1.0.0";
-import {shrinkCover, remoteCover, decodeCoverImage} from "./covers.js?v=1.0.0";
+import {purchaseSources, purchaseStatistics, showPurchases, formatPurchasePrice} from "./purchases.js?v=1.1.0";
+import {shelfGroups, shelfFace} from "./shelf.js?v=1.1.0";
+import {tr, ui as localizeHtml, markup, setLanguage, uiLocale} from "./i18n.js?v=1.1.0";
+import {showBookCalendar, showReadingTracker, showReminderSettings, showTrackerDisplaySettings, renderTrackerStatistics} from "./planner.js?v=1.1.0";
+import {fields, canonicalIsbn, duplicatePairs, pairKey, parseCsv, exportCsv, importConflicts} from "./data.js?v=1.1.0";
+import {frame, scanBarcode, detectCover, cropCover} from "./camera.js?v=1.1.0";
+import {shrinkCover, remoteCover, decodeCoverImage} from "./covers.js?v=1.1.0";
+
+const bookViews = {grid:"Cover-Galerie",list:"Listenansicht",shelf:"Regalansicht · Cover",spine:"Buchrücken",edge:"Farbschnitt"};
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -24,6 +28,9 @@ const uiIcon = (name, size=22) => {
     tracker:markup('<path d="M4 20V4h11v16zM7 8h5m-5 4h5m4 5 2 2 4-5"/>'),
     home:markup('<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'),
     books:markup('<path d="M12 7c-2-2-5-3-9-3v15c4 0 7 1 9 3 2-2 5-3 9-3V4c-4 0-7 1-9 3z"/><path d="M12 7v15"/>'),
+    box:markup('<path d="M3 9h18v12H3zM2 5h20v4H2zm7 8h6"/>'),
+    package:markup('<path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10m-5-16 9 4"/>'),
+    repeat:markup('<path d="M20 7H7a4 4 0 0 0-4 4m13-8 4 4-4 4M4 17h13a4 4 0 0 0 4-4M8 13l-4 4 4 4"/>'),
     layers:markup('<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>'),
     chart:markup('<path d="M4 21V12h4v9M10 21V3h4v18M16 21v-12h4v12"/>'),
     settings:markup('<path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l-1.7 1.7a1.7 1.7 0 0 0-1.9-.3l-1.1.5-.4 2.2H9.4L9 18.8l-1.1-.5a1.7 1.7 0 0 0-1.9.3l-1.7-1.7a1.7 1.7 0 0 0 .3-1.9l-.5-1.1L2 13.5v-3l2.1-.4.5-1.1a1.7 1.7 0 0 0-.3-1.9L6 5.4a1.7 1.7 0 0 0 1.9.3L9 5.2 9.4 3h5.2l.4 2.2 1.1.5a1.7 1.7 0 0 0 1.9-.3l1.7 1.7a1.7 1.7 0 0 0-.3 1.9l.5 1.1 2.1.4v3l-2.1.4z"/>'),
@@ -306,9 +313,9 @@ class PrivateLibrary extends HTMLElement {
     this.started = true;
     this.lang = uiLocale();
     this.libraryTitle = tr("Meine Bibliothek");
-    this.shadowRoot.innerHTML = localizeHtml`<link rel="stylesheet" href="/api/private_library/assets/style.css?v=1.0.0">
+    this.shadowRoot.innerHTML = localizeHtml`<link rel="stylesheet" href="/api/private_library/assets/style.css?v=1.1.0">
       <main class="library-shell"><header class="hero"><div class="hero-title"><div class="eyebrow">PRIVATE BIBLIOTHEK</div><h1><span id="libraryTitle">Meine Bibliothek</span><button id="growthOpen" type="button" class="growth-secret-book" aria-label="Geheime Bibliothek öffnen" title="Ein kleines Geheimnis" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5c-2.5-2-6.4-2.2-9-1.2v12c3-1 6.5-.7 9 1.3 2.5-2 6-2.3 9-1.3v-12c-2.6-1-6.5-.8-9 1.2Z"/><path d="M12 6.5v12.1"/><path d="m19.5 2 .7 1.7 1.8.7-1.8.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7Z"/></svg></button></h1><div class="hero-subtitle-row"><p class="subtitle">Deine persönliche Büchersammlung.</p><span class="happy-reading happy-reading-mobile">Happy Reading</span></div></div><div class="hero-actions"><button id="add" class="primary add-button">＋ Buch hinzufügen</button><span class="happy-reading happy-reading-wide">Happy Reading</span><div class="options-anchor" hidden><button id="options" class="icon-button" title="Optionen und Einstellungen" aria-label="Optionen und Einstellungen" aria-haspopup="menu" aria-expanded="false" aria-controls="optionsMenu">⚙</button><div id="optionsMenu" class="options-dropdown" role="menu" hidden><button type="button" role="menuitem" data-menu="sources">⚙ Datenquellen</button><button type="button" role="menuitem" data-menu="locations">⌖ Standorte &amp; Tags</button><button type="button" role="menuitem" data-menu="transfer">⇅ Import &amp; Export</button><button type="button" role="menuitem" data-menu="stats">▦ Dashboard-Kacheln</button><button type="button" role="menuitem" data-menu="random">⚄ Zufallsauswahl</button><button type="button" role="menuitem" data-menu="reading">◷ Lesedatum &amp; Zeitraum</button><button type="button" role="menuitem" data-menu="details">▤ Buchdetails anpassen</button><button type="button" role="menuitem" data-menu="camera">📷 Coverkamera</button><button type="button" role="menuitem" data-menu="theme">🎨 Farben &amp; Themes</button></div></div></div></header>
-      <section class="stats" id="stats" aria-label="Bibliotheksübersicht"></section><div class="stats-edit-actions"><button type="button" id="editStats" aria-pressed="false">⚙ Karten anpassen</button></div><section class="read-statistics" id="readStatistics" hidden></section>
+      <section class="stats" id="stats" aria-label="Bibliotheksübersicht"></section><div class="stats-edit-actions"><button type="button" id="cycleBookView" aria-controls="list" aria-label="Ansicht wechseln">${uiIcon("repeat",17)}<span>Ansicht wechseln</span></button><button type="button" id="editStats" aria-pressed="false">⚙ Karten anpassen</button></div><section class="read-statistics" id="readStatistics" hidden></section>
       <section class="toolbar"><div class="searchbox"><span aria-hidden="true">⌕</span><input id="query" type="text" placeholder="Titel, Autor:in, ISBN, Reihe, Tags oder Standort" aria-label="Bestand durchsuchen"><button id="clearQuery" class="search-clear" type="button" aria-label="Suche löschen" title="Suche löschen">✕</button></div>
       <div class="mobile-controls"><div class="filter-sort-toggles"><button id="toggleFilters" type="button" aria-expanded="false" aria-controls="filterSection"><span>☷ Filter <span id="filterCount"></span></span><small id="activeFilters">Keine aktiv</small></button><button id="toggleSort" type="button" aria-expanded="false" aria-controls="sortSection"><span>⇅ Sortieren</span><small id="activeSort">Titel · A–Z</small></button></div><div class="mobile-view"><button id="mobileGridView" type="button" aria-label="Cover-Galerie" title="Cover-Galerie">▦</button><button id="mobileListView" type="button" aria-label="Listenansicht" title="Listenansicht">☷</button></div></div>
       <div id="filterSection" class="filters"><label>Bestand<select id="filter" aria-label="Bestandsfilter"><option value="">Alle Bücher</option><option value="special">Sonderausgaben</option><option value="rated">Bewertet</option><option value="read">Gelesen</option><option value="unread">Ungelesen</option><option value="reading">Lese ich</option><option value="noisbn">ISBN fehlt</option><option value="loan">Verliehen</option></select></label><label>Format<select id="formatFilter" aria-label="Buchformat filtern"></select></label><section id="locationSection" class="location-filters" aria-label="Standortfilter"><span>⌖ Standort:</span><label>Zimmer <select id="roomFilter"></select></label><label>Regal <select id="bookcaseFilter"></select></label><label>Fach <select id="shelfFilter"></select></label></section><button id="locationClear" type="button" title="Suchbegriff und sämtliche Filter zurücksetzen">Zurücksetzen</button><button id="gridView" class="icon-button" aria-label="Cover-Galerie" title="Cover-Galerie">▦</button><button id="listView" class="icon-button" aria-label="Listenansicht" title="Listenansicht">☷</button></div>
@@ -319,13 +326,13 @@ class PrivateLibrary extends HTMLElement {
       <div class="selection-toolbar"><div class="selection-heading"><button id="toggleBookSelection" type="button" aria-pressed="false">☑ Bücher auswählen</button></div><div class="selection-controls" hidden><button id="select">Alle auswählen</button><button id="clear">Auswahl aufheben</button><button id="bulk">Auswahl bearbeiten</button></div></div>
       <section id="list" class="cover-grid" aria-label="Bücher"></section>
       <nav class="library-bottom-nav" aria-label="Bibliotheksnavigation">
-        <button type="button" data-view="home" aria-current="page"><span aria-hidden="true">${uiIcon("home")}</span>Home</button>
-        <button type="button" data-view="books"><span aria-hidden="true">${uiIcon("books")}</span>Bücher</button>
+        <button type="button" data-view="home" aria-current="page"><span aria-hidden="true">${uiIcon("home")}</span><span class="planner-nav-label mobile-single-line">Home</span></button>
+        <button type="button" data-view="books"><span aria-hidden="true">${uiIcon("books")}</span><span class="planner-nav-label mobile-single-line">Bücher</span></button>
+        <button type="button" id="bookCalendar"><span aria-hidden="true">${uiIcon("calendar")}</span><span class="planner-nav-label desktop-nav-label">Buchkalender</span><span class="planner-nav-label mobile-nav-label">Kalender</span></button>
         <button type="button" id="addNav" class="nav-add" aria-label="Buch hinzufügen" title="Buch hinzufügen"><svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-        <button type="button" id="bookCalendar"><span aria-hidden="true">${uiIcon("calendar")}</span><span class="planner-nav-label">Buchkalender</span></button>
-        <button type="button" id="readingTracker"><span aria-hidden="true">${uiIcon("tracker")}</span><span class="planner-nav-label">Lesetracker</span></button>
-        <button type="button" data-view="statistics"><span aria-hidden="true">${uiIcon("chart")}</span>Statistik</button>
-        <button type="button" data-view="options"><span aria-hidden="true">${uiIcon("settings")}</span>Optionen</button>
+        <button type="button" id="readingTracker"><span aria-hidden="true">${uiIcon("tracker")}</span><span class="planner-nav-label desktop-nav-label">Lesetracker</span><span class="planner-nav-label mobile-nav-label">Tracker</span></button>
+        <button type="button" data-view="statistics"><span aria-hidden="true">${uiIcon("chart")}</span><span class="planner-nav-label mobile-single-line">Statistik</span></button>
+        <button type="button" data-view="options"><span aria-hidden="true">${uiIcon("settings")}</span><span class="planner-nav-label mobile-single-line">Optionen</span></button>
       </nav><button type="button" id="addMobile" class="primary add-mobile">＋ Buch hinzufügen</button></main><dialog id="dialog"></dialog><dialog id="camera"></dialog>`;
     this.$("bookCalendar").onclick = () => this.run(() => showBookCalendar(this));
     this.$("readingTracker").onclick = () => this.run(() => showReadingTracker(this, image));
@@ -336,6 +343,11 @@ class PrivateLibrary extends HTMLElement {
     this.$("growthOpen").onclick = () => this.showGrowingLibrary();
     this.$("addMobile").onclick = () => this.showEditor({});
     this.$("addNav").onclick = () => this.showEditor({});
+    this.$("cycleBookView").onclick = () => {
+      const views = Object.keys(bookViews);
+      this.layout = views[(views.indexOf(this.layout) + 1) % views.length];
+      this.renderList();
+    };
     this.$("editStats").onclick = () => this.toggleStatsEditing();
     this.$("toggleBookSelection").onclick = () => {
       this.booksSelectionMode = !this.booksSelectionMode;
@@ -698,11 +710,22 @@ class PrivateLibrary extends HTMLElement {
         try {this.state=await this.request("GET");this.renderList();} catch {}
         throw error;
       }
-      this.state = touchIds.length ? await this.request("GET") : {revision, books, ignored};
+      this.state = touchIds.length ? await this.request("GET") : {...this.state, revision, books, ignored};
       const ids = new Set(books.map(book => book.id));
       this.selected = new Set([...this.selected].filter(id => ids.has(id)));
       this.renderList();
       this.say("Gespeichert.");
+    } finally {this.saving = false;}
+  }
+
+  async savePurchase(purchase_change) {
+    if (this.saving) throw new Error(tr("Es wird bereits gespeichert."));
+    this.saving = true;
+    try {
+      const result = await this.request("POST", "/patch", {revision:this.state.revision, purchase_change});
+      this.state = {...this.state, ...result};
+      this.renderList();
+      this.say(tr("Gespeichert."));
     } finally {this.saving = false;}
   }
 
@@ -800,7 +823,7 @@ class PrivateLibrary extends HTMLElement {
     try { const saved=JSON.parse(localStorage.getItem("private_library_stats_"+this.statsProfile)||"null");
       this.statsVisible=saved && typeof saved==="object" ? saved : {};
     } catch {this.statsVisible={};}
-    const defaults=["Bücher","Bewertet","Sonderausgaben","Gelesen","Ungelesen","Lese ich","Dieses Jahr gelesen","Zufall"];
+    const defaults=["Bücher","Bewertet","Sonderausgaben","Gelesen","Ungelesen","Lese ich","Dieses Jahr gelesen","Zufall","Buch-Abos","Vorbestellungen","Wartelisten"];
     try {const savedOrder=JSON.parse(localStorage.getItem("private_library_stats_order_"+this.statsProfile)||"[]");this.statsOrder=[...savedOrder.filter(name=>defaults.includes(name)),...defaults.filter(name=>!savedOrder.includes(name))];}
     catch {this.statsOrder=defaults;}
   }
@@ -1017,6 +1040,7 @@ class PrivateLibrary extends HTMLElement {
     const trackerStats=document.createElement("section");
     trackerStats.className="analytics-section analytics-reading planner-statistics";
     trackerStats.textContent=tr("Lesetracker-Statistik wird geladen …");
+    box.insertAdjacentHTML("beforeend", purchaseStatistics(books, this.state?.purchases, y));
     box.append(trackerStats);
     void renderTrackerStatistics(this,trackerStats);
     box.querySelector('#readYear').onchange=e=>{this.readPeriod.year=Math.max(1900,Math.min(2200,Number(e.target.value)||new Date().getFullYear()));this.renderReadStatistics();};
@@ -1375,40 +1399,79 @@ class PrivateLibrary extends HTMLElement {
     const unread=this.state.books.filter(isUnread).length;
     const reading=this.state.books.filter(isReading).length;
     const thisYear=this.state.books.filter(b=>isRead(b)&&String(b.read_at||"").startsWith(String(this.readPeriod.year)+"-")).length;
-    const stats=[[total,"Bücher","▤",""],[rated,"Bewertet","☆","rated"],[special,"Sonderausgaben","✦","special"],[read,"Gelesen","✓","read"],[unread,"Ungelesen","○","unread"],[reading,"Lese ich","▤","reading"],[thisYear,"Dieses Jahr gelesen","◷","year"],[this.randomCount,"Zufall","⚄","random"]];
-    const cards=[...stats].sort((a,b)=>this.statsOrder.indexOf(a[1])-this.statsOrder.indexOf(b[1]));
-    const visibleCards=this.statsEditing?cards:cards.filter(([,label])=>this.statsVisible[label]!==false);
-    this.$("stats").classList.toggle("stats-is-editing",this.statsEditing);
-    this.$("stats").style.setProperty("--stat-count",visibleCards.length);
-    this.$("editStats").textContent=this.statsEditing?"✓ Fertig":tr("⚙ Karten anpassen");
-    this.$("editStats").setAttribute("aria-pressed",String(this.statsEditing));
-    const statArea=this.$("stats");
-    const existing=[...statArea.querySelectorAll(".stat[data-stat-name]")];
-    const sameCards=!this.statsEditing && existing.length===visibleCards.length &&
-      existing.every((card,index)=>card.dataset.statName===visibleCards[index][1] && !card.querySelector(".stat-visibility"));
-    if(sameCards){
-      visibleCards.forEach(([value,, ,filter],index)=>{
-        existing[index].querySelector(".stat-number").textContent=value;
-        existing[index].classList.toggle("active",this.filter===filter);
-        existing[index].querySelector(".stat-hit").setAttribute("aria-pressed",String(this.filter===filter));
+    const subscriptions = Object.values(this.state.purchases?.subscriptions || {});
+    const orders = Object.values(this.state.purchases?.orders || {});
+    const purchaseView = (kind, initialGroup) => this.run(async () => {
+      await this.refresh();
+      showPurchases(this, kind, initialGroup);
+    });
+    const stats = [
+      {value:total, label:"Bücher", icon:"layers", filter:""},
+      {value:rated, label:"Bewertet", icon:"star", filter:"rated"},
+      {value:special, label:"Sonderausgaben", icon:"star", filter:"special"},
+      {value:read, label:"Gelesen", icon:"check", filter:"read"},
+      {value:unread, label:"Ungelesen", icon:"circle", filter:"unread"},
+      {value:reading, label:"Lese ich", icon:"books", filter:"reading"},
+      {value:thisYear, label:"Dieses Jahr gelesen", icon:"clock", open:() => this.showStatisticsDialog()},
+      {value:this.randomCount, label:"Zufall", icon:"dice", open:() => this.rollRandom()},
+      {value:subscriptions.filter(item => item.status === "active").length, label:"Buch-Abos", icon:"box",
+        open:() => purchaseView("subscriptions")},
+      {value:orders.filter(item => ["ordered","processing","shipped"].includes(item.status)).length,
+        label:"Vorbestellungen", icon:"package", open:() => purchaseView("orders")},
+      {value:subscriptions.filter(item => item.status === "waiting").length, label:"Wartelisten", icon:"clock",
+        open:() => purchaseView("subscriptions", "waiting")},
+    ];
+    const cards = stats.sort((a,b) => this.statsOrder.indexOf(a.label) - this.statsOrder.indexOf(b.label));
+    const visibleCards = this.statsEditing ? cards : cards.filter(({label}) => this.statsVisible[label] !== false);
+    const active = ({filter}) => filter === this.filter;
+    const pressed = card => this.statsEditing ? this.statsVisible[card.label] !== false : active(card);
+    const hasPressed = ({filter}) => this.statsEditing || filter !== undefined;
+    const statArea = this.$("stats");
+    statArea.classList.toggle("stats-is-editing", this.statsEditing);
+    statArea.style.setProperty("--stat-desktop-columns", Math.max(1,
+      visibleCards.length > 8 ? Math.ceil(visibleCards.length / 2) : visibleCards.length));
+    this.$("editStats").textContent = this.statsEditing ? tr("✓ Fertig") : tr("⚙ Karten anpassen");
+    this.$("editStats").setAttribute("aria-pressed", String(this.statsEditing));
+    const existing = [...statArea.querySelectorAll(".stat[data-stat-name]")];
+    const sameCards = !this.statsEditing && !statArea.querySelector(".stat-checkbox") &&
+      existing.length === visibleCards.length && existing.every((node, index) => node.dataset.statName === visibleCards[index].label);
+    if (sameCards) {
+      visibleCards.forEach((card, index) => {
+        const node = existing[index];
+        const number = node.querySelector(".stat-number");
+        if (number) number.textContent = card.value;
+        node.classList.toggle("active", active(card));
+        if (hasPressed(card)) node.querySelector(".stat-hit").setAttribute("aria-pressed", String(pressed(card)));
       });
     } else {
-    statArea.innerHTML=visibleCards.map(([n,label,icon,filter])=>localizeHtml`<div class="stat stat-action ${this.filter===filter?"active":""} ${this.statsVisible[label]===false?"stat-disabled":""}" data-stat-name="${esc(label)}" data-stat-filter="${filter}" role="group" aria-label="${esc(label)}">
-      ${this.statsEditing?localizeHtml`<span class="stat-checkbox" aria-hidden="true"><span class="stat-visibility-indicator">${this.statsVisible[label]!==false?'✓':''}</span></span>`:""}
-      <button class="stat-hit" type="button" aria-pressed="${this.filter===filter}"><span class="stat-icon" aria-hidden="true">${uiIcon({"Bücher":"layers","Bewertet":"star","Sonderausgaben":"star","Gelesen":"check","Ungelesen":"circle","Lese ich":"books","Dieses Jahr gelesen":"clock","Zufall":"dice"}[label])}</span><span class="stat-number">${n}</span><span class="stat-label">${esc(tr(label))}</span></button></div>`).join("");
-    this.$("stats").querySelectorAll(".stat-hit").forEach(button=>button.onclick=()=>{
-      if(this.statsEditing)return;
-      const filter=button.closest("[data-stat-filter]").dataset.statFilter;
-      if(filter==="year")return this.showStatisticsDialog();
-      if(filter==="random")return this.rollRandom();
-      this.randomIds=null;this.filter=filter;this.$("filter").value=this.filter;this.renderList();
-    });
-    this.bindStatsEditing();
-    statArea.dataset.rendered="true";
+      statArea.innerHTML = visibleCards.map(card => {
+        const {value, label, icon, filter} = card;
+        const translated = esc(tr(label));
+        return localizeHtml`<div class="stat stat-action ${active(card)?"active":""} ${this.statsVisible[label]===false?"stat-disabled":""}" data-stat-name="${esc(label)}" data-stat-filter="${filter ?? ""}" role="group" aria-label="${translated}">
+          ${this.statsEditing ? localizeHtml`<span class="stat-checkbox" aria-hidden="true"><span class="stat-visibility-indicator">${pressed(card)?"✓":""}</span></span>` : ""}
+          <button class="stat-hit" type="button" ${hasPressed(card) ? `aria-pressed="${pressed(card)}"` : ""}>
+            <span class="stat-icon" aria-hidden="true">${uiIcon(icon)}</span>
+            ${value === undefined ? "" : `<span class="stat-number">${value}</span>`}<span class="stat-label">${translated}</span>
+          </button></div>`;
+      }).join("");
+      this.bindStatsEditing();
+      statArea.dataset.rendered = "true";
+    }
+    if (!this.statsEditing) {
+      statArea.querySelectorAll(".stat-hit").forEach((button, index) => {
+        const {open, filter} = visibleCards[index];
+        button.onclick = open || (() => {
+          this.randomIds = null;
+          this.filter = filter;
+          this.$("filter").value = filter;
+          this.renderList();
+        });
+      });
     }
     this.renderReadStatistics();
     this.renderLocationFilters();
-    this.$("count").textContent = `${books.length} von ${total} Büchern${this.randomIds ? " · Zufallsauswahl (ungelesen bevorzugt)" : ""}`;
+    const countLabel = uiLocale() === "de-DE" ? `${books.length} von ${total} Büchern` : `${books.length} of ${total} books`;
+    this.$("count").textContent = countLabel + (this.randomIds ? " · " + tr("Zufallsauswahl (ungelesen bevorzugt)") : "");
     const filterTotal=[this.query,this.searchField,this.filter,...Object.values(this.locationFilter),this.formatFilter].filter(Boolean).length;
     this.$("filterCount").textContent=filterTotal?`(${filterTotal})`:"";
     const filterLabels=[];
@@ -1438,47 +1501,74 @@ class PrivateLibrary extends HTMLElement {
     this.$("listView").setAttribute("aria-pressed",String(this.layout==="list"));
     this.$("mobileGridView").setAttribute("aria-pressed",String(this.layout==="grid"));
     this.$("mobileListView").setAttribute("aria-pressed",String(this.layout==="list"));
+    const viewLabel = [tr("Ansicht wechseln"),tr(bookViews[this.layout])].join(" · ");
+    this.$("cycleBookView").title = viewLabel;
+    this.$("cycleBookView").setAttribute("aria-label",viewLabel);
     this.setAttribute("data-mobile-columns",String(this.mobileGridColumns));
     this.setAttribute("data-mobile-stat-columns",String(this.mobileStatColumns));
     const list = this.$("list");
-    list.className = (this.layout === "grid" ? "cover-grid" : "book-list") + (this.booksSelectionMode ? " books-selecting" : "");
+    const shelf = ["shelf","spine","edge"].includes(this.layout);
+    const shelfMode = this.layout === "shelf" ? "cover" : this.layout;
+    list.className = (shelf ? "alternative-shelf" : this.layout === "grid" ? "cover-grid" : "book-list") + (this.booksSelectionMode ? " books-selecting" : "");
     list.replaceChildren();
     if (!books.length) {list.innerHTML = markup('<p class="empty">Hier sind noch keine passenden Bücher. Passe deine Suche oder Filter an.</p>');return;}
+    const groups = shelf ? shelfGroups(books) : [{books}];
     let group;
-    for (const book of books) {
-      const work = workKey(book);
-      if (this.sort === "work" && group !== work) {
-        group = work;
-        const heading = document.createElement("h3");heading.className="group-title";heading.textContent=work;list.append(heading);
+    for (const entry of groups) {
+      let target = list;
+      if (shelf) {
+        const section = document.createElement("section");
+        if (entry.title) {
+          const heading = document.createElement("h3");
+          heading.textContent = entry.title;
+          section.append(heading);
+        }
+        target = document.createElement("div");
+        target.className = "shelf-row";
+        target.dataset.face = shelfMode;
+        section.append(target);
+        list.append(section);
       }
-      const card = document.createElement("article");card.className="book-tile";
-      card.classList.toggle("books-selecting",this.booksSelectionMode);
-      card.innerHTML = localizeHtml`<label class="select-check"><input type="checkbox" data-book-id="${esc(book.id)}" aria-label="${esc(book.title)} auswählen" ${this.selected.has(book.id)?"checked":""}></label>
-        <button class="book-cover" aria-label="${esc(book.title)} ansehen">${image(book) || markup('<span class="cover-placeholder">▤<small>Kein Cover</small></span>')}</button>
-        <div class="book-meta"><button class="book-title">${esc(book.title)}</button><p>${esc(book.author || "Unbekannte Autor:in")}</p>
-        ${[book.series, book.volume !== undefined && book.volume !== null && String(book.volume).trim() !== "" ? `Band ${book.volume}` : ""].filter(value => String(value || "").trim()).length ? localizeHtml`<div class="book-series-line">${[book.series, book.volume !== undefined && book.volume !== null && String(book.volume).trim() !== "" ? `Band ${book.volume}` : ""].filter(value => String(value || "").trim()).map(esc).join(" · ")}</div>` : ""}
-        <div class="book-extras">${book.collection ? localizeHtml`<span class="collection-pill">${esc(book.collection)}</span>` : ""}${book.room ? localizeHtml`<span class="location-tag">⌖ ${esc(book.room)}</span>` : ""}</div>
-        ${stars(book.rating)}</div>
-        <dl class="list-location" aria-label="Standort"><div><dt>Zimmer</dt><dd>${esc(book.room || "–")}</dd></div><div><dt>Regal</dt><dd>${esc(book.bookcase || "–")}</dd></div><div><dt>Fach</dt><dd>${esc(book.shelf || "–")}</dd></div></dl>`;
-      const activateBook = () => {
-        if (this.booksSelectionMode) {
-          if (this.selected.has(book.id)) this.selected.delete(book.id); else this.selected.add(book.id);
-          this.updateSelectionState();
-        } else this.showDetail(book.id);
-      };
-      card.tabIndex=0;
-      card.setAttribute("role","button");
-      card.setAttribute("aria-label",`${book.title} öffnen`);
-      card.addEventListener("click",event=>{
-        if(event.target.closest(".select-check"))return;
-        activateBook();
-      });
-      card.addEventListener("keydown",event=>{
-        if(event.target!==card)return;
-        if(event.key==="Enter"||event.key===" "){event.preventDefault();activateBook();}
-      });
-      card.querySelector("input").onchange = event => {if(event.target.checked)this.selected.add(book.id);else this.selected.delete(book.id);this.updateSelectionState();};
-      list.append(card);
+      for (const book of entry.books) {
+        const work = workKey(book);
+        if (!shelf && this.sort === "work" && group !== work) {
+          group = work;
+          const heading = document.createElement("h3");heading.className="group-title";heading.textContent=work;list.append(heading);
+        }
+        const card = document.createElement("article");card.className="book-tile";
+        card.classList.toggle("books-selecting",this.booksSelectionMode);
+        card.innerHTML = localizeHtml`<label class="select-check"><input type="checkbox" data-book-id="${esc(book.id)}" aria-label="${esc(book.title)} auswählen" ${this.selected.has(book.id)?"checked":""}></label>
+          <button class="book-cover" aria-label="${esc(book.title)} ansehen">${image(book) || markup('<span class="cover-placeholder">▤<small>Kein Cover</small></span>')}</button>
+          <div class="book-meta"><button class="book-title">${esc(book.title)}</button><p>${esc(book.author || "Unbekannte Autor:in")}</p>
+          ${[book.series, book.volume !== undefined && book.volume !== null && String(book.volume).trim() !== "" ? `Band ${book.volume}` : ""].filter(value => String(value || "").trim()).length ? localizeHtml`<div class="book-series-line">${[book.series, book.volume !== undefined && book.volume !== null && String(book.volume).trim() !== "" ? `Band ${book.volume}` : ""].filter(value => String(value || "").trim()).map(esc).join(" · ")}</div>` : ""}
+          <div class="book-extras">${book.collection ? localizeHtml`<span class="collection-pill">${esc(book.collection)}</span>` : ""}${book.room ? localizeHtml`<span class="location-tag">⌖ ${esc(book.room)}</span>` : ""}</div>
+          ${stars(book.rating)}</div>
+          <dl class="list-location" aria-label="Standort"><div><dt>Zimmer</dt><dd>${esc(book.room || "–")}</dd></div><div><dt>Regal</dt><dd>${esc(book.bookcase || "–")}</dd></div><div><dt>Fach</dt><dd>${esc(book.shelf || "–")}</dd></div></dl>`;
+        if (shelf && shelfMode !== "cover") {
+          const face = shelfFace(book, shelfMode, image);
+          face.querySelector("img")?.addEventListener("error", event => event.target.remove(), {once:true});
+          card.querySelector(".book-cover").replaceChildren(face);
+        }
+        const activateBook = () => {
+          if (this.booksSelectionMode) {
+            if (this.selected.has(book.id)) this.selected.delete(book.id); else this.selected.add(book.id);
+            this.updateSelectionState();
+          } else this.showDetail(book.id);
+        };
+        card.tabIndex=0;
+        card.setAttribute("role","button");
+        card.setAttribute("aria-label",`${book.title} öffnen`);
+        card.addEventListener("click",event=>{
+          if(event.target.closest(".select-check"))return;
+          activateBook();
+        });
+        card.addEventListener("keydown",event=>{
+          if(event.target!==card)return;
+          if(event.key==="Enter"||event.key===" "){event.preventDefault();activateBook();}
+        });
+        card.querySelector("input").onchange = event => {if(event.target.checked)this.selected.add(book.id);else this.selected.delete(book.id);this.updateSelectionState();};
+        target.append(card);
+      }
     }
   }
 
@@ -1519,7 +1609,7 @@ class PrivateLibrary extends HTMLElement {
       {id:"reading",label:"Lesedaten",keys:[]},
       {id:"edition",label:"Identifikatoren",keys:[]},
       {id:"publication",label:"Veröffentlichung & Identifikatoren",keys:["publisher","language","published","pages","isbn","asin"]},
-      {id:"other",label:"Weitere Angaben",keys:["subtitle","series","volume","tags","work","notes","borrower","due","read_started","read_at"]}
+      {id:"other",label:"Weitere Angaben",keys:["subtitle","series","volume","tags","work","notes","borrower","due","read_started","read_at","purchase_price","purchase_date"]}
     ];
   }
   detailOrder() {
@@ -1591,11 +1681,11 @@ class PrivateLibrary extends HTMLElement {
     const groups=this.detailGroups();
     const ordered=this.detailOrder().map(key=>groups.find(group=>group.id===key)).filter(Boolean);
     const icons={location:"pin",reading:"books",edition:"layers",publication:"clock",other:"tag"};
-    const displayedValue=(key,value)=>key==="published"?publicationLabel(value):key==="language"?this.languageLabel(value):key==="rating"?`${value} von 5 Sternen`:String(value);
+    const displayedValue=(key,value)=>key==="purchase_price"?formatPurchasePrice(value):key==="published"?publicationLabel(value):key==="language"?this.languageLabel(value):key==="rating"?`${value} von 5 Sternen`:String(value);
     const groupHtml=ordered.filter(group=>visibility["group_"+group.id]!==false).map(group=>{
       const items=group.keys.filter(key=>book[key]!==undefined&&book[key]!==null&&String(book[key]).trim()!==""&&visibility[key]!==false);
       if(!items.length)return "";
-      return localizeHtml`<section class="detail-info-group detail-group-${group.id}"><h3><span class="detail-group-icon" aria-hidden="true">${uiIcon(icons[group.id]||"books",21)}</span>${esc(group.label)}</h3><dl class="detail-fields ${group.id==="location"?"detail-location-fields":""}">${items.map(key=>localizeHtml`<div class="detail-field-${esc(key)}"><dt>${esc(key==="bookcase"?"Regal":key==="shelf"?"Fach":fields[key]||key)}</dt><dd>${key==="tags"?localizeHtml`<span class="detail-tag-list">${tags(book[key]).map(tag=>localizeHtml`<span class="detail-tag-chip">${esc(tag)}</span>`).join("")}</span>`:esc(displayedValue(key,book[key]))}</dd></div>`).join("")}</dl></section>`;
+      return localizeHtml`<section class="detail-info-group detail-group-${group.id}"><h3><span class="detail-group-icon" aria-hidden="true">${uiIcon(icons[group.id]||"books",21)}</span>${esc(group.label)}</h3><dl class="detail-fields ${group.id==="location"?"detail-location-fields":""}">${items.map(key=>localizeHtml`<div class="detail-field-${esc(key)}"><dt>${esc(tr(key==="bookcase"?"Regal":key==="shelf"?"Fach":fields[key]||key))}</dt><dd>${key==="tags"?localizeHtml`<span class="detail-tag-list">${tags(book[key]).map(tag=>localizeHtml`<span class="detail-tag-chip">${esc(tag)}</span>`).join("")}</span>`:esc(displayedValue(key,book[key]))}</dd></div>`).join("")}</dl></section>`;
     }).join("");
     const chips=[book.collection,book.edition,book.format].filter(Boolean).filter((value,index,all)=>all.indexOf(value)===index).map(value=>localizeHtml`<span class="detail-chip">${esc(value)}</span>`).join("");
     const timestampLabel=value=>{
@@ -1802,12 +1892,18 @@ class PrivateLibrary extends HTMLElement {
           ${[1,2,3,4,5].map(n => localizeHtml`<button type="button" class="rating-star" data-rating="${n}" aria-label="${n} ${n===1?'Stern':'Sterne'}" aria-pressed="false">☆</button>`).join("")}
           <button type="button" class="rating-clear" aria-label="Bewertung entfernen">✕</button>
         </div>`;
+      } else if (key === "purchase_source") {
+        input = localizeHtml`<select name="purchase_source">${purchaseSources(this.state.purchases, draft.purchase_source)}</select>`;
+      } else if (key === "purchase_price") {
+        input = localizeHtml`<input name="purchase_price" type="number" min="0" max="9999999.99" step="0.01" value="${value}">`;
+      } else if (["spine_url","edge_url"].includes(key)) {
+        input = localizeHtml`<input name="${key}" type="url" pattern="https://.+" value="${value}" placeholder="https://…">`;
       } else if (key === "notes") input = localizeHtml`<textarea name="${key}">${value}</textarea>`;
       else if (key === "tags") input = localizeHtml`<input name="tags" value="${value}" placeholder="Tags mit Komma trennen"><div class="tag-suggestion-buttons" id="tagSuggestions"></div>`;
       else if (key === "author") return localizeHtml`<label>Autor:innen<input name="author" value="${value}" aria-describedby="authorHint"><small id="authorHint">Mehrere Namen mit einem Semikolon trennen.</small></label>`;
       else input = localizeHtml`<input name="${key}" value="${value}" ${key === "title" ? "required" : ""}
-        ${["due","read_at","read_started"].includes(key) ? 'type="date"' : ""} ${key === "rating" ? 'type="number" min="0" max="5" step=".25"' : ""}>`;
-      return localizeHtml`<label ${key==="read_started"?'data-reading-start-row':key==="read_at"?'data-reading-end-row':""}>${label}${input}</label>`;
+        ${["due","read_at","read_started","purchase_date"].includes(key) ? 'type="date"' : ""} ${key === "rating" ? 'type="number" min="0" max="5" step=".25"' : ""}>`;
+      return localizeHtml`<label ${key==="read_started"?'data-reading-start-row':key==="read_at"?'data-reading-end-row':""}>${esc(tr(label))}${input}</label>`;
     }).join("");
     const dialog = this.modal(book.id ? tr("Buch bearbeiten") : tr("Buch hinzufügen"), localizeHtml`
       <div class="filters"><button id="isbnScan">ISBN scannen</button><button id="lookup">Online suchen</button></div>
@@ -1828,14 +1924,15 @@ class PrivateLibrary extends HTMLElement {
       ["location","Standort","Zimmer, Regal und Fach – bestehende Werte auswählen oder eigene eingeben",["room","bookcase","shelf"]],
       ["edition","Ausgabe & Identifikatoren","Format, Sonderausgabe und Katalogdaten",["format","edition","collection","isbn","asin","publisher","published","pages","language"]],
       ["reading","Lesestatus & Bewertung","Lesestatus, Lesedatum und Sterne",["status","read_started","read_at","rating"]],
+      ["purchase","Kauf","Kaufpreis, Datum und Zuordnung",["purchase_price","purchase_date","purchase_source"]],
       ["additional","Weitere Angaben","Tags, Notizen und Ausleihdaten",["tags","notes","borrower","due","cover_url","work"]]
     ];
     const sections=new Map();
     for(const [key,title,description] of groups){
       const section=document.createElement("section");section.className="editor-section";section.dataset.editorSection=key;
       const head=document.createElement("div");head.className="editor-section-head";
-      const h=document.createElement("h3");h.textContent=title;
-      const p=document.createElement("p");p.textContent=description;
+      const h=document.createElement("h3");h.textContent=tr(title);
+      const p=document.createElement("p");p.textContent=tr(description);
       head.append(h,p);section.append(head);
       const contents=document.createElement("div");contents.className="editor-section-fields";section.append(contents);
       sections.set(key,contents);formSections.append(section);
@@ -1845,6 +1942,14 @@ class PrivateLibrary extends HTMLElement {
       const section=groups.find(([, , ,keys])=>keys.includes(name));
       if(section)sections.get(section[0]).append(label);
     }
+    const purchaseSource = formSections.elements.purchase_source;
+    const purchasePrice = formSections.elements.purchase_price;
+    const purchaseDate = formSections.elements.purchase_date;
+    const showPurchaseFields = () => {
+      purchasePrice.disabled = purchaseDate.disabled = Boolean(purchaseSource.value);
+    };
+    purchaseSource.onchange = showPurchaseFields;
+    showPurchaseFields();
     // Stored editor visibility is display-only and never deletes book metadata.
     let editorVisibility=this.editorVisibility||{};if(!this.editorVisibility)try{editorVisibility=JSON.parse(localStorage.getItem('private_library_editor_field_visibility')||'{}')}catch{}
     const visibilityNames={'Untertitel':'subtitle','Reihe':'series','Band':'volume','ISBN':'isbn','Erscheinungsdatum':'published','Seiten':'pages','Ausgabe':'edition','Standort':'room','Tags':'tags','Bewertung':'rating'};
@@ -1906,7 +2011,25 @@ class PrivateLibrary extends HTMLElement {
     candidate.innerHTML=markup('<strong>Neues Cover – Vorschau</strong><div id="coverCandidateImage" class="cover-candidate-image"></div><div class="cover-candidate-actions"><button type="button" id="coverCandidateApply" class="primary">Cover übernehmen</button><button type="button" id="coverCandidateDiscard">Verwerfen</button></div>');
     // Keep the cover confirmation across the full editor width so button labels never wrap.
     coverFields.append(candidate);
-    coverSection.append(coverFields);formSections.prepend(coverSection);
+    const shelfImages = document.createElement("div");
+    shelfImages.className = "editor-shelf-images";
+    shelfImages.innerHTML = [["spine","Buchrücken"],["edge","Farbschnitt"]].map(([mode, label]) => localizeHtml`
+      <section data-shelf-image="${mode}">
+        <h4>${esc(tr(label))}</h4>
+        <div class="editor-shelf-image-body">
+          <div class="editor-shelf-preview" aria-hidden="true"></div>
+          <div class="cover-actions">
+            <label class="file">${esc(tr(mode === "spine" ? "Buchrücken-Bilddatei auswählen" : "Farbschnitt-Bilddatei auswählen"))}<input type="file" accept="image/*"></label>
+            <button type="button" data-shelf-photo>${esc(tr(mode === "spine" ? "Buchrücken fotografieren" : "Farbschnitt fotografieren"))}</button>
+            <button type="button" data-shelf-remove>Eigenes Bild entfernen</button>
+          </div>
+        </div>
+      </section>`).join("");
+    for (const section of shelfImages.children) {
+      const field = formSections.elements[section.dataset.shelfImage + "_url"];
+      section.append(field.closest("label"));
+    }
+    coverSection.append(coverFields, shelfImages);formSections.prepend(coverSection);
     formSections.classList.add("editor-form");
     // Location fields have an existing dropdown plus free-text input.
     // Do not attach native or custom autocomplete to them.
@@ -1937,8 +2060,8 @@ class PrivateLibrary extends HTMLElement {
       })});
     }
     const nav=document.createElement("nav");nav.className="editor-jumps";nav.setAttribute("aria-label",tr("Zu Buchbereich springen"));
-    for(const [id,title] of [["cover","▧ Cover"],["general","▤ Buch"],["location","⌖ Standort"],["edition","◇ Ausgabe"],["reading","◷ Lesen"],["additional","⋯ Weitere"]]){
-      const btn=document.createElement("button");btn.type="button";const icon={cover:"image",general:"books",location:"pin",edition:"layers",reading:"chart",additional:"more"}[id];btn.innerHTML=uiIcon(icon,19)+localizeHtml`<span>${esc(title.replace(/^[^ ]+ /,""))}</span>`;
+    for(const [id,title] of [["cover","▧ Cover"],["general","▤ Buch"],["location","⌖ Standort"],["edition","◇ Ausgabe"],["reading","◷ Lesen"],["purchase","◇ Kauf"],["additional","⋯ Weitere"]]){
+      const btn=document.createElement("button");btn.type="button";const icon={cover:"image",general:"books",location:"pin",edition:"layers",reading:"chart",purchase:"tag",additional:"more"}[id];btn.innerHTML=uiIcon(icon,19)+localizeHtml`<span>${esc(tr(title.replace(/^[^ ]+ /,"")))}</span>`;
       btn.dataset.jump=id;
       btn.onclick=()=>{dialog.querySelectorAll(".editor-jumps button").forEach(item=>item.setAttribute("aria-current",String(item===btn)));dialog.querySelector(`[data-editor-section="${id}"]`)?.scrollIntoView({behavior:"smooth",block:"start"});};
       if(id==="cover")btn.setAttribute("aria-current","true");nav.append(btn);
@@ -1948,13 +2071,14 @@ class PrivateLibrary extends HTMLElement {
     // insertBefore on the dialog previously threw NotFoundError and prevented
     // ALL remaining editor actions (ISBN, camera, lookup, saving) from binding.
     dialog.querySelector(".dialog-topbar")?.after(nav);
-    const originalCover = draft.cover || "";
+    const imageKeys = ["cover","spine_image","edge_image"];
+    const originalImages = imageKeys.map(key => draft[key] || "");
     // Compare each concrete field, not form.elements[name]: radio groups share
     // a name and return a RadioNodeList whose value is not each radio's value.
     // That previously caused a false discard warning on untouched new books.
     const originalValues = [...dialog.querySelector("#edit").querySelectorAll("[name]")]
       .map(input => [input, input.value, input.checked]);
-    const hasUnsavedChanges = () => (draft.cover || "") !== originalCover ||
+    const hasUnsavedChanges = () => imageKeys.some((key, index) => (draft[key] || "") !== originalImages[index]) ||
       originalValues.some(([input,value,checked]) =>
         input.isConnected && (input.value !== value ||
           ((input.type === "checkbox" || input.type === "radio") && input.checked !== checked)));
@@ -2069,6 +2193,55 @@ class PrivateLibrary extends HTMLElement {
         query("coverFile").value="";
       }
     });
+    let pendingShelfImages = 0;
+    for (const section of shelfImages.children) {
+      const mode = section.dataset.shelfImage;
+      const key = mode + "_image";
+      const field = form.elements[mode + "_url"];
+      const file = section.querySelector("input[type=file]");
+      const photo = section.querySelector("[data-shelf-photo]");
+      const remove = section.querySelector("[data-shelf-remove]");
+      const preview = section.querySelector(".editor-shelf-preview");
+      const showImage = () => {
+        const face = shelfFace({...draft, title:form.elements.title.value || tr("Ohne Titel"),
+          [mode + "_url"]:field.value}, mode, image);
+        face.querySelector("img")?.addEventListener("error", event => event.target.remove(), {once:true});
+        preview.replaceChildren(face);
+        remove.hidden = !draft[key];
+      };
+      const useImage = async source => {
+        // Keep a book with all three local images below the patch size limit.
+        const save = query("saveBook");
+        const controls = [file, photo, remove];
+        pendingShelfImages++;
+        save.disabled = true;
+        controls.forEach(control => {control.disabled = true;});
+        try {
+          draft[key] = await shrinkCover(source, 65_000);
+          showImage();
+        } finally {
+          controls.forEach(control => {control.disabled = false;});
+          pendingShelfImages--;
+          save.disabled = pendingShelfImages > 0;
+        }
+      };
+      file.onchange = this.localAction(dialog, async () => {
+        const selected = file.files[0];
+        if (!selected) return;
+        try {
+          if (selected.size > 20 * 1024 * 1024) throw new Error(tr("Die Bilddatei ist zu groß (maximal 20 MB)."));
+          await useImage(selected);
+        } finally {
+          file.value = "";
+        }
+      });
+      photo.onclick = this.localAction(dialog, () => this.camera("cover", useImage,
+        mode === "spine" ? "Buchrücken fotografieren" : "Farbschnitt fotografieren"));
+      remove.onclick = () => {draft[key] = "";showImage();};
+      field.onchange = showImage;
+      form.elements.title.addEventListener("change", showImage);
+      showImage();
+    }
     const persistCatalogCover = async (url, {preview=true}={}) => {
       if (!/^https:\/\//i.test(url)) throw new Error(tr("Keine gültige HTTPS-Coveradresse vorhanden."));
       let stored = "";
@@ -2409,9 +2582,11 @@ class PrivateLibrary extends HTMLElement {
     if (lookupIsbn) this.run(() => lookup(lookupIsbn), dialog.querySelector("[data-error]"));
     form.onsubmit = event => {
       event.preventDefault();
+      if (pendingShelfImages) return;
       return this.run(async () => {
         const values=Object.fromEntries(new FormData(form));
         values.author=authorNames(values.author).join("; ");
+        if (values.purchase_price) values.purchase_price = purchasePrice.valueAsNumber.toFixed(2);
         const publicationYear=values.published_year||"",publicationMonth=values.published_month||"";
         if(publicationMonth&&!publicationYear)throw new Error(tr("Bitte für den Erscheinungsmonat auch ein Jahr wählen."));
         delete values.published_year;delete values.published_month;
@@ -2656,6 +2831,41 @@ class PrivateLibrary extends HTMLElement {
     setTimeout(() => URL.revokeObjectURL(url),60000);
   }
 
+  backupJson() {
+    const {books, ignored, purchases} = this.state;
+    return JSON.stringify({format:"private_library", version:1, books, ignored,
+      ...(purchases ? {purchases:{orders:{}, subscriptions:{}, ...purchases}} : {})});
+  }
+
+  async restoreBackup(backup) {
+    if (this.saving) throw new Error(tr("Es wird bereits gespeichert."));
+    this.saving = true;
+    try {
+      const revision = this.state.revision;
+      const payload = {revision, books:backup.books, ignored:backup.ignored};
+      if (Object.hasOwn(backup, "purchases")) payload.purchases = backup.purchases;
+      const source = JSON.stringify(payload);
+      if (source.length < 48_000) {
+        await this.request("POST", "", payload);
+      } else {
+        const id = uid();
+        let index = 0;
+        for (let offset = 0; offset < source.length; index++) {
+          let end = Math.min(offset + 48_000, source.length);
+          // Keep supplementary Unicode characters together across JSON chunks.
+          const code = source.charCodeAt(end - 1);
+          if (end < source.length && code >= 0xD800 && code <= 0xDBFF) end--;
+          await this.request("POST", "/restore", {
+            id, index, revision, fragment:source.slice(offset, end), final:end === source.length
+          });
+          offset = end;
+        }
+      }
+      this.selected.clear();
+      await this.refresh();
+    } finally {this.saving = false;}
+  }
+
   showTransfer() {
     if (!this.state) return;
     const dialog = this.modal("Import & Backup", localizeHtml`<div class="transfer-layout">
@@ -2668,7 +2878,7 @@ class PrivateLibrary extends HTMLElement {
       </section></div><p class="muted transfer-note">JSON-Backups enthalten auch eigene Cover. Der CSV-Export enthält die Buchfelder.</p>`);
     dialog.querySelector("#csv").onclick = () => this.download("bibliothek.csv",exportCsv(this.state.books),"text/csv;charset=utf-8");
     dialog.querySelector("#backup").onclick = () => this.download("bibliothek-backup.json",
-      JSON.stringify({format:"private_library",version:1,books:this.state.books,ignored:this.state.ignored}),"application/json");
+      this.backupJson(),"application/json");
     dialog.querySelector("#import").onchange = this.localAction(dialog, async () => {
       const file = dialog.querySelector("#import").files[0];
       if (file) this.showImport(parseCsv(await file.text()));
@@ -2679,13 +2889,14 @@ class PrivateLibrary extends HTMLElement {
       const backup = JSON.parse(await file.text());
       if (backup.format !== "private_library" || backup.version !== 1 ||
         !Array.isArray(backup.books) || !Array.isArray(backup.ignored)) throw new Error(tr("Dieses Backup-Format wird nicht erkannt."));
-      const restore = this.modal(tr("Backup wiederherstellen"), localizeHtml`<p>${backup.books.length} Bücher im Backup.
-        Die Wiederherstellung ersetzt den aktuellen Bestand mit ${this.state.books.length} Büchern.</p>
+      const restore = this.modal(tr("Backup wiederherstellen"), localizeHtml`<p>${backup.books.length} ${tr("Bücher im Backup.")} ${tr("Die Wiederherstellung ersetzt den aktuellen Buchbestand.")}</p>
+        <p>${tr(Object.hasOwn(backup, "purchases") ? "Dieses Backup ersetzt auch Buch-Abos und Vorbestellungen." :
+          "Dieses Backup stellt den Buchbestand wieder her. Buch-Abos und Vorbestellungen bleiben erhalten.")}</p>
         <button id="safe">Aktuellen Bestand zuerst sichern</button><button class="primary" id="apply">Bestand ersetzen</button>`);
       restore.querySelector("#safe").onclick = () => this.download("bibliothek-vor-wiederherstellung.json",
-        JSON.stringify({format:"private_library",version:1,books:this.state.books,ignored:this.state.ignored}),"application/json");
+        this.backupJson(),"application/json");
       restore.querySelector("#apply").onclick = this.localAction(restore, async () => {
-        await this.save(backup.books,backup.ignored);
+        await this.restoreBackup(backup);
         restore.close();
       });
     });
@@ -2832,7 +3043,7 @@ class PrivateLibrary extends HTMLElement {
     };
     overwrite.onchange=showPreview;setStatus.onchange=showPreview;showPreview();
     dialog.querySelector("#readDatesBackup").onclick=()=>this.download("bibliothek-vor-lesedaten-import.json",
-      JSON.stringify({format:"private_library",version:1,books:this.state.books,ignored:this.state.ignored}),"application/json");
+      this.backupJson(),"application/json");
     dialog.querySelector("#readDatesSkipped").onclick=()=>{
       recalculate();
       const missed=parsedRows.filter(row=>["missing","ambiguous","duplicate"].includes(row.kind));
@@ -2887,7 +3098,7 @@ class PrivateLibrary extends HTMLElement {
       <section id="preview"></section><footer><button class="primary" id="commit">Importieren</button></footer></form>`);
     const form = dialog.querySelector("form"), preview = dialog.querySelector("#preview");
     dialog.querySelector("#backupBeforeImport").onclick = () => this.download("bibliothek-vor-neuimport.json",
-      JSON.stringify({format:"private_library",version:1,books:this.state.books,ignored:this.state.ignored}),"application/json");
+      this.backupJson(),"application/json");
     const records = () => {
       const mapping = [...new FormData(form)].filter(([,index]) => Number(index) >= 0);
       return rows.map(row => {
@@ -2942,7 +3153,7 @@ class PrivateLibrary extends HTMLElement {
     this.stream = null;
   }
 
-  async camera(mode, receive) {
+  async camera(mode, receive, imageTitle = "") {
     const dialog = this.$("camera");
     if (!dialog) throw new Error(tr("Das Kamerafenster fehlt. Bitte die Bibliothek neu laden."));
     if (dialog.open) { dialog.focus(); return; }
@@ -2951,9 +3162,9 @@ class PrivateLibrary extends HTMLElement {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error(tr("Kamera nicht verfügbar: HTTPS oder Kameraberechtigung prüfen."));
     }
-    dialog.innerHTML = localizeHtml`<header><h2>${mode === "cover" ? tr("Cover fotografieren") : tr("ISBN scannen")}</h2><button id="cancel">Schließen</button></header>
+    dialog.innerHTML = localizeHtml`<header><h2>${mode === "cover" ? tr(imageTitle || "Cover fotografieren") : tr("ISBN scannen")}</h2><button id="cancel">Schließen</button></header>
       <div class="viewfinder"><video autoplay playsinline muted></video><canvas></canvas>${mode === "isbn" ? markup('<div class="isbn-scan-guide" aria-hidden="true"></div>') : ""}</div>
-      <p class="camera-guidance">${mode === "cover" ? tr("Das ganze Cover mit etwas Rand ins Bild nehmen.") : tr("Barcode waagerecht mittig ausrichten.")}</p>
+      <p class="camera-guidance">${mode === "cover" ? tr(imageTitle ? "Das Motiv mit etwas Rand ins Bild nehmen." : "Das ganze Cover mit etwas Rand ins Bild nehmen.") : tr("Barcode waagerecht mittig ausrichten.")}</p>
       ${mode === "cover" ? markup('<div class="cover-camera-controls"><p id="captureStatus" role="status" aria-live="polite">Kamera startet …</p><button id="capture" class="primary" type="button">Jetzt aufnehmen</button></div>') : localizeHtml`<div class="isbn-camera-tools"><div class="isbn-camera-buttons"><span class="camera-tool-disabled" title="Blitz abhängig vom Gerät">ϟ</span><button type="button" class="camera-shutter" id="isbnShutter" aria-label="Barcode jetzt prüfen">▣</button></div><p id="isbnCameraStatus" role="status" aria-live="polite">Barcode waagerecht mittig im Kamerabild ausrichten.</p><label>ISBN alternativ eintippen<input id="manualIsbn" inputmode="numeric" pattern="[0-9Xx\- ]{10,20}" placeholder="ISBN-13"></label><button id="manualApply" class="primary">ISBN übernehmen</button></div>`}`;
     dialog.querySelector("#cancel").onclick = () => dialog.close();
     dialog.showModal();
@@ -3011,7 +3222,7 @@ class PrivateLibrary extends HTMLElement {
     const overlay = dialog.querySelector("canvas"), context = overlay.getContext("2d");
     const status = dialog.querySelector("#captureStatus");
     const cameraOptions=this.loadCameraSettings();
-    const autoEnabled=cameraOptions.auto;
+    const autoEnabled=cameraOptions.auto && !imageTitle;
     const motionThreshold={strict:4.5,normal:8,relaxed:13}[cameraOptions.tolerance];
     let points;
     let lastSample = null;
@@ -3028,13 +3239,13 @@ class PrivateLibrary extends HTMLElement {
       captured = true;
       const photo = frame(video);
       this.stopCamera();
-      this.coverReview(photo, points, receive);
+      this.coverReview(photo, points, receive, Boolean(imageTitle));
     };
     dialog.querySelector("#capture").onclick = capture;
     status.textContent=autoEnabled?tr('Bitte Cover ruhig halten.'):tr('Manuell aufnehmen.');
     this.timer = setInterval(() => {
       if (!video.videoWidth || !dialog.open || captured) return;
-      points = detectCover(video);
+      points = imageTitle ? null : detectCover(video);
       overlay.width = video.videoWidth;
       overlay.height = video.videoHeight;
       if (points) {
@@ -3091,10 +3302,10 @@ class PrivateLibrary extends HTMLElement {
     },250);
   }
 
-  coverReview(photo, detected, receive) {
+  coverReview(photo, detected, receive, isShelfImage = false) {
     const dialog = this.$("camera");
-    const points = detected || [[.08,.08],[.92,.08],[.92,.92],[.08,.92]];
-    dialog.innerHTML = localizeHtml`<header><h2>Cover zuschneiden</h2><button id="cancel">Schließen</button></header>
+    const points = detected || (isShelfImage ? [[0,0],[1,0],[1,1],[0,1]] : [[.08,.08],[.92,.08],[.92,.92],[.08,.92]]);
+    dialog.innerHTML = localizeHtml`<header><h2>${esc(tr(isShelfImage ? "Bild zuschneiden" : "Cover zuschneiden"))}</h2><button id="cancel">Schließen</button></header>
       <canvas id="crop"></canvas><div class="crop-magnifier" popover="manual" aria-hidden="true"><canvas width="240" height="240"></canvas></div><p>Ziehe die vier Eckpunkte an die Buchkanten.</p>
       <p data-error role="status"></p><button id="confirm" class="primary">Vorschau</button>`;
     if (!dialog.open) dialog.showModal();
@@ -3183,9 +3394,9 @@ class PrivateLibrary extends HTMLElement {
     draw();
     dialog.querySelector("#confirm").onclick = this.localAction(dialog, () => {
       const cover = cropCover(photo,points);
-      dialog.innerHTML = localizeHtml`<header><h2>Cover-Vorschau</h2></header><img class="finalCover" alt="Zugeschnittenes Cover" src="${cover}">
-        <button id="back">Ecken korrigieren</button> <button id="save" class="primary">Cover übernehmen</button>`;
-      dialog.querySelector("#back").onclick = () => this.coverReview(photo,points,receive);
+      dialog.innerHTML = localizeHtml`<header><h2>${esc(tr(isShelfImage ? "Bildvorschau" : "Cover-Vorschau"))}</h2></header><img class="finalCover" alt="${esc(tr(isShelfImage ? "Zugeschnittenes Bild" : "Zugeschnittenes Cover"))}" src="${cover}">
+        <button id="back">Ecken korrigieren</button> <button id="save" class="primary">${esc(tr(isShelfImage ? "Bild übernehmen" : "Cover übernehmen"))}</button>`;
+      dialog.querySelector("#back").onclick = () => this.coverReview(photo,points,receive,isShelfImage);
       dialog.querySelector("#save").onclick = async () => {
         const save = dialog.querySelector("#save");
         save.disabled = true;
@@ -3194,7 +3405,7 @@ class PrivateLibrary extends HTMLElement {
           dialog.close();
         } catch(error) {
           save.disabled = false;
-          const message = "Cover konnte nicht übernommen werden: " + errorMessage(error);
+          const message = tr("Bild konnte nicht übernommen werden.") + " " + errorMessage(error);
           const info = document.createElement("p");
           info.setAttribute("role","alert");
           info.style.color = "#e37979";

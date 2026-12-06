@@ -4,7 +4,7 @@
   "config_flow": true,
   "single_config_entry": true,
   "categories": ["productivity_information"],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "documentation": "https://github.com/Hallowed86/Private-Libary#installation-mit-hacs",
   "codeowners": [
     "@Hallowed86"
