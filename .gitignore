@@ -1,0 +1,28 @@
+# Lokale Dateien und Python-Cache
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Home-Assistant-Instanzdaten
+.storage/
+configuration.yaml
+secrets.yaml
+*.log
+.env
+.env.*
+*.pem
+*.key
+
+# Lokale Backups, Installationspakete und Bildschirmfotos
+[Bb]ackup*/
+Updates/
+Vorschau/
+*.zip
+*.tar
+*.tar.gz
+Bibliothek-Backup*.json
+home-assistant_v2.db*
+[Bb]ildschirmfoto*.png
+[Bb]ibliothek.png
