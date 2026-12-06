@@ -1,3 +1,4 @@
+import {pagesPerDay, yearToDateAverage} from "./reading-summary.js?v=1.1.0";
 import {tr, ui as localizeHtml, markup, uiLocale} from "./i18n.js?v=1.1.0";
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -283,15 +284,42 @@ function trackerPeriod(entries, year, month, day) {
   return {bars, totals};
 }
 
+function readingPixels(totals, year, today) {
+  const levels = ["0","1–100","101–200","201–300","301–400","401+"];
+  const days = Array.from({length:31}, (_, i) => i + 1);
+  return localizeHtml`<section class="reading-pixels"><h3>Lesen in Pixeln</h3>
+    <div class="reading-pixels-scroll" role="region" aria-label="Lesekalender nach Seitenzahl" tabindex="0">
+      <table><thead><tr><th scope="col">Monat</th>${days.map(n => `<th scope="col">${n}</th>`).join("")}</tr></thead>
+      <tbody>${Array.from({length:12}, (_, month) => {
+        const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+        const label = new Date(Date.UTC(year, month, 1)).toLocaleDateString(uiLocale(), {month:"short", timeZone:"UTC"});
+        return `<tr><th scope="row">${esc(label)}</th>${days.map(day => {
+          if (day > last) return '<td class="pixel-empty"></td>';
+          const date = iso(new Date(Date.UTC(year, month, day)));
+          if (date > today) return '<td class="pixel-future"></td>';
+          const pages = totals.get(date) || 0;
+          const level = Math.min(5, Math.ceil(pages / 100));
+          const title = dateLabel(date) + " · " + pages.toLocaleString(uiLocale()) + " " + tr("Seiten");
+          return `<td data-level="${level}" title="${esc(title)}" aria-label="${esc(title)}"></td>`;
+        }).join("")}</tr>`;
+      }).join("")}</tbody></table>
+    </div><div class="reading-pixels-legend" aria-label="Seiten je Tag">${levels.map((label,level) => `<span><i data-level="${level}"></i>${label}</span>`).join("")}</div></section>`;
+}
+
 export async function renderTrackerStatistics(library, target) {
   try {
     const state=await library.request("GET","/planner");
     if (!target.isConnected) return;
     const entries=Object.values(state.entries);
-    const currentYear=Number(localDay(state.zone).slice(0,4));
+    const today=localDay(state.zone);
+    const currentYear=Number(today.slice(0,4));
+    const daily=pagesPerDay(entries);
+    const average=yearToDateAverage([...daily].map(([date,pages]) => ({date,pages})), today);
     const years=[...new Set([currentYear,...entries.flatMap(entry=>
       Object.values(entry.log).map(log=>Number(log.date.slice(0,4))))])].sort((a,b)=>b-a);
     target.innerHTML=localizeHtml`<h3>Lesetracker · Seiten pro Tag</h3>
+      <p class="reading-average"><strong>${average.average.toLocaleString(uiLocale(), {maximumFractionDigits:1})}</strong> Ø gelesene Seiten pro Tag (dieses Jahr)
+      <small>${average.pages.toLocaleString(uiLocale())} / ${average.elapsedDays.toLocaleString(uiLocale())} Kalendertage</small></p>
       <div class="read-period"><label>Jahr<select name="tracker-year">
       ${years.map(year=>option(String(year),year,String(currentYear))).join("")}</select></label>
       <label>Monat<select name="tracker-month"><option value="">Alle Monate</option>
@@ -330,7 +358,8 @@ export async function renderTrackerStatistics(library, target) {
           return localizeHtml`<div><h4>${label}</h4>
             <p>${format(counts.read)} Seiten gelesen · ${format(counts.audio)} gehört</p>
             <p class="muted text-small">${group.length} Titel insgesamt · ${finished} abgeschlossen · ${abandoned} abgebrochen</p></div>`;
-        }).join("")}</div>`;
+        }).join("")}</div>
+        ${readingPixels(daily, year, today)}`;
     };
     yearField.onchange=monthField.onchange=dayField.onchange=render;
     render();
@@ -413,7 +442,8 @@ export function showBookCalendar(library) {
     const count=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
     const onDay=day=>[...events.flatMap(event=>{
       const markers=event.date===day?[{event,label:event.kind==="box"?event.time+" · "+event.title:event.title,kind:event.kind}]:[];
-      if(event.delivery_start && day>=event.delivery_start && day<=(event.delivery_end||event.delivery_start))
+      if(event.arrived_on === day) markers.push({event,label:event.title,kind:"arrived"});
+      if(!event.arrived_on && event.delivery_start && day>=event.delivery_start && day<=(event.delivery_end||event.delivery_start))
         markers.push({event,label:event.title,kind:"delivery"});
       return markers;
     }),...loanCalendarItems(entries,day)];
@@ -431,15 +461,24 @@ export function showBookCalendar(library) {
       ${Array.from({length:count},(_,i)=>{
         const day=ui.month+"-"+String(i+1).padStart(2,"0");
         const items=onDay(day);
+        const groups = new Map();
+        for (const {kind,label} of items) {
+          if (!groups.has(kind)) groups.set(kind, []);
+          groups.get(kind).push(label);
+        }
+        const markers = [...groups].map(([kind,labels]) =>
+          `<span class="planner-marker" data-kind="${kind}" title="${esc(labels.join(" · "))}">
+            ${labels.length > 1 ? `<span class="planner-marker-count">${labels.length}</span>` : ""}
+            <span class="planner-marker-name">${esc(labels[0])}</span></span>`).join("");
         return localizeHtml`<button data-day="${day}" aria-pressed="${day===ui.date}" aria-label="${dateLabel(day)}, ${items.length} ${tr("Einträge")}">
-        <span>${i+1}</span><span class="planner-marker-list">${items.map(({label,kind})=>localizeHtml`<span class="planner-marker" data-kind="${kind}"><span>${esc(label)}</span></span>`).join("")}</span></button>`;
+        <span>${i+1}</span><span class="planner-marker-list" aria-hidden="true">${markers}</span></button>`;
       }).join("")}</div>
-      <div class="planner-actions planner-legend"><span>● Erscheinung</span><span>◆ SE Pre-Order</span><span>■ Lieferung</span><span>▲ Rückgabefrist</span><span>✓ Zurückgegeben</span></div>
+      <div class="planner-actions planner-legend"><span>● Erscheinung</span><span>◆ SE Pre-Order</span><span>■ Lieferung</span><span>▲ Rückgabefrist</span><span>✓ Zurückgegeben</span><span>✓ Angekommen</span></div>
       <section class="planner-panel"><div class="planner-actions"><h3>${dateLabel(ui.date)}</h3><button data-new class="primary">Termin hinzufügen</button></div>
       ${selection.map(({event,kind,entry,caption})=>entry?localizeHtml`<div><strong>${caption} · ${esc(entry.title)}</strong>
-        <p class="muted">Ausgeliehen${entry.library?" · "+esc(entry.library):""}${kind==="loan-due"&&entry.returned_on?tr(" · Zurückgegeben am ")+dateLabel(entry.returned_on):""}</p></div>`:localizeHtml`<div class="planner-actions"><button data-edit="${esc(event.id)}">${kind==="delivery"?"Lieferung · ":event.time?esc(event.time)+" Uhr · ":""}${esc(event.title)}</button>
+        <p class="muted">Ausgeliehen${entry.library?" · "+esc(entry.library):""}${kind==="loan-due"&&entry.returned_on?tr(" · Zurückgegeben am ")+dateLabel(entry.returned_on):""}</p></div>`:localizeHtml`<div class="planner-actions"><button data-edit="${esc(event.id)}">${kind==="arrived"?tr("Angekommen")+" · ":kind==="delivery"?tr("Lieferung")+" · ":event.time?esc(event.time)+" Uhr · ":""}${esc(event.title)}</button>
         ${kind==="box"&&event.link?localizeHtml`<a href="${esc(event.link)}" target="_blank" rel="noopener noreferrer">Zur Bestellung ↗</a>`:""}
-        ${event.ordered?localizeHtml`<span class="muted">${event.kind==="box"?tr("Bestellt"):tr("Vorbestellt · Erinnerung aus")}</span>`:""}</div>`).join("") || markup('<p class="muted">Keine Termine an diesem Tag.</p>')}
+        ${event.ordered?localizeHtml`<span class="muted">${event.arrived_on?tr("Angekommen")+" · "+dateLabel(event.arrived_on):event.kind==="box"?tr("Bestellt"):tr("Vorbestellt · Erinnerung aus")}</span>`:""}</div>`).join("") || markup('<p class="muted">Keine Termine an diesem Tag.</p>')}
       </section>
       ${event?localizeHtml`<form data-event class="planner-panel planner-fields">
         <h3>${state.events[event.id]?tr("Termin bearbeiten"):tr("Neuer Termin")}</h3>
@@ -452,6 +491,8 @@ export function showBookCalendar(library) {
         <label class="planner-check"><input name="ordered" type="checkbox" ${event.ordered?"checked":""}><span data-ordered-label></span></label>
         <label data-delivery>Erwartete Lieferung / Von<input name="delivery_start" type="date" value="${esc(event.delivery_start)}"></label>
         <label data-delivery>Bis (optional)<input name="delivery_end" type="date" value="${esc(event.delivery_end)}"></label>
+        <label data-arrival class="planner-check"><input name="arrived" type="checkbox" ${event.arrived_on?"checked":""}><span>Angekommen</span></label>
+        <label data-arrival-date>Ankunftsdatum<input name="arrived_on" type="date" value="${esc(event.arrived_on)}"></label>
         <p class="muted" data-reminders></p>
         <div class="planner-actions"><button type="submit" class="primary">Speichern</button><button type="button" data-cancel>Abbrechen</button>
           ${state.events[event.id]?markup('<button type="button" data-delete>Termin löschen</button>'):""}</div>
@@ -482,12 +523,19 @@ export function showBookCalendar(library) {
       editor.querySelectorAll("[data-box]").forEach(node=>{node.hidden=!box;});
       editor.querySelectorAll("[data-delivery]").forEach(node=>{node.hidden=!box||!fields.ordered.checked;});
       fields.time.required=box;
+      const arrivalEnabled = fields.ordered.checked;
+      const arrivalDate = arrivalEnabled && fields.arrived.checked;
+      editor.querySelector("[data-arrival]").hidden = !arrivalEnabled;
+      editor.querySelector("[data-arrival-date]").hidden = !arrivalDate;
+      fields.arrived_on.required = arrivalDate;
+      fields.arrived_on.disabled = !arrivalDate;
+      if (arrivalDate && !fields.arrived_on.value) fields.arrived_on.value = localDay(state.zone);
       fields.delivery_end.min=fields.delivery_start.value;
       editor.querySelector("[data-ordered-label]").textContent=box?tr("Bestellt"):tr("Vorbestellt");
       editor.querySelector("[data-reminders]").textContent=fields.ordered.checked?tr("Erinnerungen aus"):
         box?tr("Erinnerungen 30 und 5 Minuten vor dem Start"):tr("Erinnerung nach den persönlichen Einstellungen");
     };
-    fields.kind.onchange=fields.ordered.onchange=fields.delivery_start.onchange=toggle;
+    fields.kind.onchange=fields.ordered.onchange=fields.delivery_start.onchange=fields.arrived.onchange=toggle;
     toggle();
     editor.onsubmit=ev=>{
       ev.preventDefault();

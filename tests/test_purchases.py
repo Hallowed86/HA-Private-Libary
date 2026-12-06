@@ -83,6 +83,15 @@ class PurchaseTests(unittest.TestCase):
         state = self.change(state, "subscriptions", {"id":"s1", "status":"active"})
         self.assertEqual(state["subscriptions"]["s1"]["joined"], "2026-12-06")
 
+    def test_wishlist_add_edit_remove_and_backup(self):
+        item = {"id":"w1", "title":"Synthetischer Buchwunsch", "author":"Beispiel", "notes":"Test"}
+        state = self.change({}, "wishlist", item)
+        backup_state = {"orders":{}, "subscriptions":{}, **state}
+        self.assertEqual(purchases.normalize_purchases(backup_state), backup_state)
+        updated = self.change(state, "wishlist", item | {"title":"Bearbeitet"})
+        self.assertEqual(updated["wishlist"]["w1"]["title"], "Bearbeitet")
+        self.assertEqual(self.change(updated,"wishlist",{"id":"w1"},remove=True)["wishlist"], {})
+
     def test_delivery_months_and_legacy_day_values(self):
         item = purchases.normalized_purchase(self.order | {"delivery_from":"2026-03", "delivery_to":"2026-03-31"}, "orders")
         self.assertEqual(item["delivery_from"], "2026-03")

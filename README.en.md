@@ -40,9 +40,21 @@ Use **Customize cards** to show, hide or drag dashboard cards into a different o
 
 In the book editor, go to **Cover** to choose an image file or take a photo for each spine and sprayed edge. If no custom image is available, the shelf uses a generated illustration with the book title. On iPhone, the centered plus between **Calendar** and **Tracker** opens the add-book form.
 
+### Reading statistics and finished books
+
+Under **Statistics → Reading history**, select a full year, one month or a range of months. For a quarter, for example, select January as the **Start month** and March as the **End month**. **Books finished in this period** shows the cover, title, author and any series and volume information, with the most recently finished books first.
+
+Under **Reading tracker · Pages per day**, **Reading in pixels** displays tracked reading pages as colored daily cells. The current-year daily average includes every calendar day from January 1 through today. Audiobook progress is reported separately.
+
+### Selling, receiving and wishlisting books
+
+- Open a book and choose **Sold / gifted**. Record the status and date, plus optional sale proceeds in EUR. The book and its reading history stay in the library. Spending statistics show the proceeds and subtract them from spending in the month of sale.
+- In the **Book calendar**, edit an ordered preorder, check **Arrived** and enter its arrival date. The calendar marks the actual day it arrived. A count beside a symbol shows how many events of that type are on the day. Select the day to see all events.
+- Use the **Wishlist** dashboard card and **Add a book to the wishlist** to track titles, authors and notes. Wishlist entries stay separate from the owned collection.
+
 ### JSON backup
 
-Under **Options → Data & security → Import & backup**, you can save books with their custom images, subscriptions and preorders as JSON. Restoring an older JSON backup without purchase data restores the books and keeps your current subscriptions and preorders.
+Under **Options → Data & security → Import & backup**, you can save books with their custom images, subscriptions, preorders and the wishlist as JSON. Restoring an older JSON backup without purchase data restores the books and keeps your current subscriptions and preorders.
 
 ## Screenshots from Home Assistant
 

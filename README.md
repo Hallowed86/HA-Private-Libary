@@ -40,9 +40,21 @@ Unter **Karten anpassen** blendest du Dashboard-Karten ein oder aus und ordnest 
 
 Im Buchformular kannst du unter **Cover** für Buchrücken und Farbschnitt jeweils eine Bilddatei auswählen oder ein Foto aufnehmen. Wenn kein eigenes Bild hinterlegt ist, erzeugt die Regalansicht eine Darstellung mit dem Buchtitel. Auf dem iPhone öffnet das mittige Plus zwischen **Kalender** und **Tracker** das Buchformular.
 
+### Lesestatistik und gelesene Bücher
+
+Unter **Statistik → Leseverlauf** wählst du ein ganzes Jahr, einen Monat oder einen Zeitraum aus mehreren Monaten. Für ein Quartal wählst du zum Beispiel Januar bei **Monat ab** und März bei **Monat bis**. **Gelesene Bücher im Zeitraum** zeigt Cover, Titel, Autor:innen und, falls vorhanden, Reihe und Band. Der neueste Abschluss steht oben.
+
+Im Abschnitt **Lesetracker · Seiten pro Tag** zeigt **Lesen in Pixeln** die erfassten Leseseiten als farbige Tagesfelder. Der Durchschnitt für das laufende Kalenderjahr berücksichtigt alle Kalendertage seit dem 1. Januar einschließlich heute. Hörbuchfortschritt ist separat ausgewiesen.
+
+### Verkäufe, Ankunft und Wunschliste
+
+- Öffne ein Buch und wähle **Verkauft/Verschenkt**. Erfasse den Status und das Datum sowie bei einem Verkauf optional den Erlös in EUR. Der Bucheintrag und seine Lesedaten bleiben erhalten. Die Ausgabenstatistik zeigt den Erlös und zieht ihn im Verkaufsmonat von den Ausgaben ab.
+- Bearbeite im **Buchkalender** eine bestellte Vorbestellung, aktiviere **Angekommen** und gib das Ankunftsdatum an. Der Kalender markiert den tatsächlichen Liefertag. Mehrere Einträge derselben Art zeigt er mit einer Zahl am Symbol. Tippe auf den Tag für alle Einträge.
+- Die Dashboard-Karte **Wunschliste** öffnet deine Buchwünsche. Über **Buchwunsch hinzufügen** erfasst du Titel, Autor:innen und Notizen. Wunschbücher zählen nicht zum Bestand.
+
 ### JSON-Backup
 
-Unter **Optionen → Daten & Sicherheit → Import & Backup** sicherst du Bücher einschließlich eigener Bilder sowie Abos und Vorbestellungen als JSON. Beim Wiederherstellen eines älteren JSON-Backups ohne Kaufdaten werden die Bücher wiederhergestellt und vorhandene Abos und Vorbestellungen beibehalten.
+Unter **Optionen → Daten & Sicherheit → Import & Backup** sicherst du Bücher einschließlich eigener Bilder sowie Abos, Vorbestellungen und die Wunschliste als JSON. Beim Wiederherstellen eines älteren JSON-Backups ohne Kaufdaten werden die Bücher wiederhergestellt und vorhandene Abos und Vorbestellungen beibehalten.
 
 ## Ansichten aus Home Assistant
 

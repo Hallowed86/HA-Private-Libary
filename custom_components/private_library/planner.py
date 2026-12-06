@@ -59,8 +59,10 @@ def calendar_event(value):
     result = {
         "id": text(value["id"], 80, True), "kind": kind, "title": text(value["title"], required=True),
         "date": start, "time": clock, "recipients": recipients, "ordered": value.get("ordered") is True,
-        "link": link, "delivery_start": "", "delivery_end": "",
+        "link": link, "delivery_start": "", "delivery_end": "", "arrived_on": "",
     }
+    if result["ordered"] and value.get("arrived_on"):
+        result["arrived_on"] = day(value["arrived_on"])
     if kind == "box" and result["ordered"]:
         for key in ("delivery_start", "delivery_end"):
             if value.get(key):

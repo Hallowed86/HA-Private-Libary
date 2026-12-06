@@ -1,4 +1,5 @@
-import {purchaseSources, purchaseStatistics, showPurchases, formatPurchasePrice} from "./purchases.js?v=1.1.0";
+import {completedInPeriod} from "./reading-summary.js?v=1.1.0";
+import {purchaseSources, purchaseStatistics, showPurchases, showWishlist, formatPurchasePrice} from "./purchases.js?v=1.1.0";
 import {shelfGroups, shelfFace} from "./shelf.js?v=1.1.0";
 import {tr, ui as localizeHtml, markup, setLanguage, uiLocale} from "./i18n.js?v=1.1.0";
 import {showBookCalendar, showReadingTracker, showReminderSettings, showTrackerDisplaySettings, renderTrackerStatistics} from "./planner.js?v=1.1.0";
@@ -167,7 +168,7 @@ class PrivateLibrary extends HTMLElement {
     this.statsVisible = {};
     this.statsEditing = false;
     this.statsOrder = [];
-    this.readPeriod = {year:new Date().getFullYear(), month:"",day:""};
+    this.readPeriod = {year:new Date().getFullYear(), month:"",endMonth:"",day:""};
     this.readStatsOpen = false;
     this.statisticsPage = false;
     this.dialogScrollRestore = null;
@@ -318,7 +319,7 @@ class PrivateLibrary extends HTMLElement {
       <section class="stats" id="stats" aria-label="Bibliotheksübersicht"></section><div class="stats-edit-actions"><button type="button" id="cycleBookView" aria-controls="list" aria-label="Ansicht wechseln">${uiIcon("repeat",17)}<span>Ansicht wechseln</span></button><button type="button" id="editStats" aria-pressed="false">⚙ Karten anpassen</button></div><section class="read-statistics" id="readStatistics" hidden></section>
       <section class="toolbar"><div class="searchbox"><span aria-hidden="true">⌕</span><input id="query" type="text" placeholder="Titel, Autor:in, ISBN, Reihe, Tags oder Standort" aria-label="Bestand durchsuchen"><button id="clearQuery" class="search-clear" type="button" aria-label="Suche löschen" title="Suche löschen">✕</button></div>
       <div class="mobile-controls"><div class="filter-sort-toggles"><button id="toggleFilters" type="button" aria-expanded="false" aria-controls="filterSection"><span>☷ Filter <span id="filterCount"></span></span><small id="activeFilters">Keine aktiv</small></button><button id="toggleSort" type="button" aria-expanded="false" aria-controls="sortSection"><span>⇅ Sortieren</span><small id="activeSort">Titel · A–Z</small></button></div><div class="mobile-view"><button id="mobileGridView" type="button" aria-label="Cover-Galerie" title="Cover-Galerie">▦</button><button id="mobileListView" type="button" aria-label="Listenansicht" title="Listenansicht">☷</button></div></div>
-      <div id="filterSection" class="filters"><label>Bestand<select id="filter" aria-label="Bestandsfilter"><option value="">Alle Bücher</option><option value="special">Sonderausgaben</option><option value="rated">Bewertet</option><option value="read">Gelesen</option><option value="unread">Ungelesen</option><option value="reading">Lese ich</option><option value="noisbn">ISBN fehlt</option><option value="loan">Verliehen</option></select></label><label>Format<select id="formatFilter" aria-label="Buchformat filtern"></select></label><section id="locationSection" class="location-filters" aria-label="Standortfilter"><span>⌖ Standort:</span><label>Zimmer <select id="roomFilter"></select></label><label>Regal <select id="bookcaseFilter"></select></label><label>Fach <select id="shelfFilter"></select></label></section><button id="locationClear" type="button" title="Suchbegriff und sämtliche Filter zurücksetzen">Zurücksetzen</button><button id="gridView" class="icon-button" aria-label="Cover-Galerie" title="Cover-Galerie">▦</button><button id="listView" class="icon-button" aria-label="Listenansicht" title="Listenansicht">☷</button></div>
+      <div id="filterSection" class="filters"><label>Bestand<select id="filter" aria-label="Bestandsfilter"><option value="">Alle Bücher</option><option value="special">Sonderausgaben</option><option value="rated">Bewertet</option><option value="read">Gelesen</option><option value="unread">Ungelesen</option><option value="reading">Lese ich</option><option value="noisbn">ISBN fehlt</option><option value="loan">Verliehen</option><option value="disposed">Verkauft oder verschenkt</option></select></label><label>Format<select id="formatFilter" aria-label="Buchformat filtern"></select></label><section id="locationSection" class="location-filters" aria-label="Standortfilter"><span>⌖ Standort:</span><label>Zimmer <select id="roomFilter"></select></label><label>Regal <select id="bookcaseFilter"></select></label><label>Fach <select id="shelfFilter"></select></label></section><button id="locationClear" type="button" title="Suchbegriff und sämtliche Filter zurücksetzen">Zurücksetzen</button><button id="gridView" class="icon-button" aria-label="Cover-Galerie" title="Cover-Galerie">▦</button><button id="listView" class="icon-button" aria-label="Listenansicht" title="Listenansicht">☷</button></div>
       <div id="sortSection" class="sort-panel" aria-label="Sortieroptionen"><label>Sortieren nach<select id="sort" aria-label="Sortierkriterium"><option value="title">Titel</option><option value="author">Autor</option><option value="series">Reihe</option><option value="rating">Bewertung</option><option value="created_at">Zuletzt hinzugefügt</option><option value="published">Erscheinungsdatum</option><option value="collection" hidden>Sammlung</option></select></label><fieldset class="sort-direction"><legend>Reihenfolge</legend><label><input name="sortDirection" type="radio" value="asc" checked><span id="sortAscText">A–Z</span></label><label><input name="sortDirection" type="radio" value="desc"><span id="sortDescText">Z–A</span></label></fieldset></div></section>
       <div class="library-heading"><div><h2>Meine Bücher</h2><p id="count" class="muted"></p></div><button id="scanQuick" class="scan-button" hidden>▣ ISBN scannen</button></div>
       <nav class="utility" hidden><button id="transfer">⇅ Import &amp; Export</button><button id="dupes">Duplikate</button><button id="refresh">↻ Aktualisieren</button></nav>
@@ -734,6 +735,7 @@ class PrivateLibrary extends HTMLElement {
     return (this.state?.books || []).filter(book =>
       (this.filter !== "noisbn" || !book.isbn?.trim()) &&
       (this.filter !== "loan" || book.borrower?.trim()) &&
+      (this.filter !== "disposed" || ["sold","gifted"].includes(book.disposition)) &&
       (this.filter !== "special" || /fairyloot|smut|special|exclusive|locked library|page & wick|everheart/i.test([book.collection,book.edition].join(" "))) &&
       (this.filter !== "rated" || Number(book.rating) > 0) &&
       (this.filter !== "unread" || isUnread(book)) &&
@@ -823,7 +825,7 @@ class PrivateLibrary extends HTMLElement {
     try { const saved=JSON.parse(localStorage.getItem("private_library_stats_"+this.statsProfile)||"null");
       this.statsVisible=saved && typeof saved==="object" ? saved : {};
     } catch {this.statsVisible={};}
-    const defaults=["Bücher","Bewertet","Sonderausgaben","Gelesen","Ungelesen","Lese ich","Dieses Jahr gelesen","Zufall","Buch-Abos","Vorbestellungen","Wartelisten"];
+    const defaults=["Bücher","Bewertet","Sonderausgaben","Gelesen","Ungelesen","Lese ich","Dieses Jahr gelesen","Zufall","Buch-Abos","Vorbestellungen","Wartelisten","Wunschliste"];
     try {const savedOrder=JSON.parse(localStorage.getItem("private_library_stats_order_"+this.statsProfile)||"[]");this.statsOrder=[...savedOrder.filter(name=>defaults.includes(name)),...defaults.filter(name=>!savedOrder.includes(name))];}
     catch {this.statsOrder=defaults;}
   }
@@ -952,10 +954,28 @@ class PrivateLibrary extends HTMLElement {
     const rerender=()=>this.renderStatisticsInto(target);
     const back=target.querySelector('#analyticsBack');
     back?.remove();
-    target.querySelector('#readYear').onchange=e=>{this.readPeriod.year=Math.max(1900,Math.min(2200,Number(e.target.value)||new Date().getFullYear()));rerender();};
-    target.querySelector('#readMonth').onchange=e=>{this.readPeriod.month=e.target.value;rerender();};
-    target.querySelector('#readDay').onchange=e=>{this.readPeriod.day=e.target.value;rerender();};
+    this.bindReadingPeriod(target, rerender);
   }
+
+  bindReadingPeriod(target, rerender) {
+    for (const [id, key] of Object.entries({readYear:"year", readMonth:"month", readEndMonth:"endMonth", readDay:"day"})) {
+      target.querySelector("#" + id).onchange = ({target:field}) => {
+        this.readPeriod[key] = key === "year"
+          ? Math.max(1900, Math.min(2200, Number(field.value) || new Date().getFullYear()))
+          : field.value;
+        if (key === "month") {
+          this.readPeriod.day = "";
+          if (!field.value || this.readPeriod.endMonth < field.value) this.readPeriod.endMonth = "";
+        }
+        if (key === "endMonth") this.readPeriod.day = "";
+        if (key === "year" && Number(this.readPeriod.day) > new Date(this.readPeriod.year, Number(this.readPeriod.month), 0).getDate()) {
+          this.readPeriod.day = "";
+        }
+        rerender();
+      };
+    }
+  }
+
   openStatisticsPage() {
     this.statisticsPage=true;
     this.readStatsOpen=true;
@@ -1005,8 +1025,14 @@ class PrivateLibrary extends HTMLElement {
     const statTile=(icon,n,label,more='')=>localizeHtml`<div class="analytics-kpi"><span class="analytics-kpi-icon" aria-hidden="true">${icon}</span><div><strong>${n}</strong><span>${tr(label)}</span>${more?localizeHtml`<small>${more}</small>`:''}</div></div>`;
     const y=this.readPeriod.year;
     const dates=books.filter(book=>isRead(book)&&/^\d{4}-\d{2}-\d{2}$/.test(book.read_at||''));
-    const filterDate=year=>dates.filter(book=>{const d=book.read_at;return Number(d.slice(0,4))===year && (!this.readPeriod.month||d.slice(5,7)===this.readPeriod.month)&&(!this.readPeriod.day||d.slice(8,10)===this.readPeriod.day)});
-    const current=filterDate(y).length,previous=filterDate(y-1).length;
+    const finished = completedInPeriod(dates, this.readPeriod);
+    const current = finished.length;
+    const previous = completedInPeriod(dates, {...this.readPeriod, year:y-1}).length;
+    const {month, endMonth, day} = this.readPeriod;
+    const monthOptions = (selected, minimum = "") => Array.from({length:12}, (_, i) => {
+      const key = String(i + 1).padStart(2, "0");
+      return key < minimum ? "" : `<option value="${key}" ${key === selected ? "selected" : ""}>${new Date(2020,i,1).toLocaleDateString(uiLocale(), {month:"long"})}</option>`;
+    }).join("");
     const monthly=Array.from({length:12},(_,i)=>dates.filter(book=>book.read_at.startsWith(y+'-'+String(i+1).padStart(2,'0'))).length);
     const max=Math.max(1,...monthly),best=monthly.indexOf(Math.max(...monthly));
     box.innerHTML=localizeHtml`<div class="analytics-panel">
@@ -1026,8 +1052,9 @@ class PrivateLibrary extends HTMLElement {
       </section>
       <section class="analytics-section analytics-reading" aria-labelledby="readingTitle"><h3 id="readingTitle">Leseverlauf</h3>
         <div class="read-period"><label>Jahr <input type="number" min="1900" max="2200" id="readYear" value="${y}"></label>
-        <label>Monat <select id="readMonth"><option value="">Alle Monate</option>${Array.from({length:12},(_,i)=>localizeHtml`<option value="${String(i+1).padStart(2,'0')}" ${this.readPeriod.month===String(i+1).padStart(2,'0')?'selected':''}>${new Date(2020,i,1).toLocaleDateString(uiLocale(),{month:'long'})}</option>`).join('')}</select></label>
-        <label>Tag <select id="readDay"><option value="">Alle Tage</option>${Array.from({length:31},(_,i)=>localizeHtml`<option value="${String(i+1).padStart(2,'0')}" ${this.readPeriod.day===String(i+1).padStart(2,'0')?'selected':''}>${i+1}</option>`).join('')}</select></label></div>
+        <label>Monat ab <select id="readMonth"><option value="">Alle Monate</option>${monthOptions(month)}</select></label>
+        <label>Monat bis <select id="readEndMonth" ${month ? "" : "disabled"}><option value="">Einzelner Monat</option>${monthOptions(endMonth, month)}</select></label>
+        <label>Tag <select id="readDay" ${month && (!endMonth || endMonth===month) ? "" : "disabled"}><option value="">Alle Tage</option>${Array.from({length:month ? new Date(y,Number(month),0).getDate() : 0},(_,i)=>localizeHtml`<option value="${String(i+1).padStart(2,'0')}" ${day===String(i+1).padStart(2,'0')?'selected':''}>${i+1}</option>`).join('')}</select></label></div>
         <div class="read-comparison"><strong>${current} gelesen</strong><span>Vorjahr: ${previous} · ${current-previous>=0?'+':''}${current-previous} Bücher</span></div>
         <div class="read-bars" aria-label="Gelesene Bücher je Monat">${monthly.map((n,i)=>localizeHtml`<div class="read-bar"><span>${n}</span><div style="height:${Math.max(2,n/max*80)}px"></div><small>${i+1}</small></div>`).join('')}</div>
         <p class="analytics-footnote">${monthly.some(Boolean)?tr('Lesestärkster Monat: ')+new Date(y,best,1).toLocaleDateString(uiLocale(),{month:'long'})+' ('+monthly[best]+' Bücher).':tr('Für dieses Jahr sind noch keine abgeschlossenen Lesedaten erfasst.')} ${dates.length} Bücher insgesamt mit Lesedatum. Bücher ohne Lesedatum können nicht zeitlich zugeordnet werden.</p>
@@ -1037,15 +1064,23 @@ class PrivateLibrary extends HTMLElement {
       this.closeStatisticsPage();
       this.shadowRoot.querySelectorAll('.library-bottom-nav [data-view]').forEach(item=>{if(item.dataset.view==='home')item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');});
     };
+    box.insertAdjacentHTML("beforeend", localizeHtml`<section class="analytics-section finished-books">
+      <h3>Gelesene Bücher im Zeitraum</h3>
+      ${finished.length ? `<ul>${finished.map(book => {
+        const series = [book.series, book.volume ? tr("Band") + " " + book.volume : ""].filter(Boolean).join(" · ");
+        const finishedDate = new Date(book.read_at + "T00:00:00Z").toLocaleDateString(uiLocale(), {timeZone:"UTC"});
+        return localizeHtml`<li><div class="finished-cover">${image(book) || markup('<span aria-hidden="true">▤</span>')}</div>
+          <div><strong>${esc(book.title)}</strong><span>${esc(book.author)}</span>
+          ${series ? `<span>${esc(series)}</span>` : ""}<time datetime="${esc(book.read_at)}">${esc(finishedDate)}</time></div></li>`;
+      }).join("")}</ul>` : markup('<p class="muted">Keine abgeschlossenen Bücher in diesem Zeitraum.</p>')}
+    </section>`);
     const trackerStats=document.createElement("section");
     trackerStats.className="analytics-section analytics-reading planner-statistics";
     trackerStats.textContent=tr("Lesetracker-Statistik wird geladen …");
     box.insertAdjacentHTML("beforeend", purchaseStatistics(books, this.state?.purchases, y));
     box.append(trackerStats);
     void renderTrackerStatistics(this,trackerStats);
-    box.querySelector('#readYear').onchange=e=>{this.readPeriod.year=Math.max(1900,Math.min(2200,Number(e.target.value)||new Date().getFullYear()));this.renderReadStatistics();};
-    box.querySelector('#readMonth').onchange=e=>{this.readPeriod.month=e.target.value;this.renderReadStatistics();};
-    box.querySelector('#readDay').onchange=e=>{this.readPeriod.day=e.target.value;this.renderReadStatistics();};
+    this.bindReadingPeriod(box, () => this.renderReadStatistics());
   }
 
   rollRandom() {
@@ -1420,6 +1455,8 @@ class PrivateLibrary extends HTMLElement {
         label:"Vorbestellungen", icon:"package", open:() => purchaseView("orders")},
       {value:subscriptions.filter(item => item.status === "waiting").length, label:"Wartelisten", icon:"clock",
         open:() => purchaseView("subscriptions", "waiting")},
+      {value:Object.keys(this.state.purchases?.wishlist || {}).length,label:"Wunschliste",icon:"star",
+        open:() => this.run(async () => {await this.refresh();showWishlist(this);})},
     ];
     const cards = stats.sort((a,b) => this.statsOrder.indexOf(a.label) - this.statsOrder.indexOf(b.label));
     const visibleCards = this.statsEditing ? cards : cards.filter(({label}) => this.statsVisible[label] !== false);
@@ -1687,7 +1724,8 @@ class PrivateLibrary extends HTMLElement {
       if(!items.length)return "";
       return localizeHtml`<section class="detail-info-group detail-group-${group.id}"><h3><span class="detail-group-icon" aria-hidden="true">${uiIcon(icons[group.id]||"books",21)}</span>${esc(group.label)}</h3><dl class="detail-fields ${group.id==="location"?"detail-location-fields":""}">${items.map(key=>localizeHtml`<div class="detail-field-${esc(key)}"><dt>${esc(tr(key==="bookcase"?"Regal":key==="shelf"?"Fach":fields[key]||key))}</dt><dd>${key==="tags"?localizeHtml`<span class="detail-tag-list">${tags(book[key]).map(tag=>localizeHtml`<span class="detail-tag-chip">${esc(tag)}</span>`).join("")}</span>`:esc(displayedValue(key,book[key]))}</dd></div>`).join("")}</dl></section>`;
     }).join("");
-    const chips=[book.collection,book.edition,book.format].filter(Boolean).filter((value,index,all)=>all.indexOf(value)===index).map(value=>localizeHtml`<span class="detail-chip">${esc(value)}</span>`).join("");
+    const disposition = {sold:"Verkauft",gifted:"Verschenkt"}[book.disposition];
+    const chips=[book.collection,book.edition,book.format, disposition && tr(disposition)].filter(Boolean).filter((value,index,all)=>all.indexOf(value)===index).map(value=>localizeHtml`<span class="detail-chip">${esc(value)}</span>`).join("");
     const timestampLabel=value=>{
       if(!value||!/^\d{4}-\d{2}-\d{2}/.test(value))return "";
       const date=new Date(value);
@@ -1701,13 +1739,50 @@ class PrivateLibrary extends HTMLElement {
     const dialog=this.modal("Buchinformationen",localizeHtml`<div class="detail-page">
       <section class="detail-hero"><div class="detail-cover-wrap"><div class="detail-cover">${image(book)||markup('<span class="cover-placeholder">▤<small>Kein Cover</small></span>')}</div>${status}</div>
       <div class="detail-hero-copy"><div class="detail-hero-main"><div class="detail-eyebrow">DEINE BIBLIOTHEK</div><h3 class="detail-book-title">${esc(book.title||"Ohne Titel")}</h3><p class="detail-author">${esc(book.author||"")}</p>${stars(book.rating)}<div class="detail-tags">${chips}</div></div><div class="detail-timestamps">${timestamps}</div></div></section>
-      <div class="detail-information">${groupHtml}</div></div>
-      <div class="editor-toolbar detail-sticky"><button id="detailEdit" class="primary">▣ &nbsp;Bearbeiten</button><button type="button" data-detail-close>Schließen</button><button id="detailDelete" class="danger">Buch löschen</button></div>`);
+      <div class="detail-information">${groupHtml}
+        ${disposition ? localizeHtml`<section class="detail-info-group"><h3>${tr(disposition)}</h3><dl class="detail-fields">
+          <div><dt>Datum</dt><dd>${esc(timestampLabel(book.disposition_date))}</dd></div>
+          ${book.disposition === "sold" && book.sale_price ? localizeHtml`<div><dt>Verkaufspreis (EUR)</dt><dd>${formatPurchasePrice(book.sale_price)}</dd></div>` : ""}
+        </dl></section>` : ""}</div></div>
+      <div class="editor-toolbar detail-sticky detail-disposition-actions"><button id="detailEdit" class="primary">▣ &nbsp;Bearbeiten</button><button type="button" data-detail-close>Schließen</button><button type="button" id="detailDisposition">Verkauft/Verschenkt</button><button id="detailDelete" class="danger">Buch löschen</button></div>`);
     dialog.dataset.kind="book-detail";
     dialog.querySelector("[data-close]")?.remove();
     dialog.querySelector("[data-detail-close]").onclick=()=>dialog.requestClose();
     dialog.querySelector("#detailEdit").onclick=()=>this.showEditor(book);
+    dialog.querySelector("#detailDisposition").onclick=()=>this.showBookDisposition(book);
     dialog.querySelector("#detailDelete").onclick=()=>this.deleteBook(book.id);
+  }
+
+  showBookDisposition(book) {
+    const status = book.disposition || "sold";
+    const today = new Intl.DateTimeFormat("sv-SE", {timeZone:this.api?.config?.time_zone}).format(new Date());
+    const dialog = this.modal("Verkauft/Verschenkt", localizeHtml`<div class="purchase-section">
+      <h3>${esc(book.title)}</h3><form class="purchase-form">
+        <label>Status<select name="disposition">${Object.entries({sold:"Verkauft",gifted:"Verschenkt","":"Im Bestand"}).map(([key,label]) =>
+          `<option value="${key}" ${key === status ? "selected" : ""}>${esc(tr(label))}</option>`).join("")}</select></label>
+        <label>Datum<input name="disposition_date" type="date" value="${esc(book.disposition_date || today)}"></label>
+        <label>Verkaufspreis (EUR)<input name="sale_price" type="number" min="0" max="9999999.99" step="0.01" value="${esc(book.sale_price)}"></label>
+        <div class="editor-toolbar"><button class="primary">Speichern</button><button type="button" data-disposition-back>Zurück</button></div>
+      </form></div>`);
+    const form = dialog.querySelector("form");
+    const {disposition, disposition_date:date, sale_price:price} = form.elements;
+    const sync = () => {
+      date.closest("label").hidden = date.disabled = !disposition.value;
+      date.required = Boolean(disposition.value);
+      price.closest("label").hidden = price.disabled = disposition.value !== "sold";
+    };
+    sync();
+    disposition.onchange=sync;
+    dialog.querySelector("[data-disposition-back]").onclick=()=>this.showDetail(book.id);
+    form.onsubmit=event=>{
+      event.preventDefault();
+      this.localAction(dialog, async () => {
+        const updated = {...book, disposition:disposition.value, disposition_date:date.disabled ? "" : date.value,
+          sale_price:price.disabled || !price.value ? "" : price.valueAsNumber.toFixed(2)};
+        await this.save(this.state.books.map(item => item.id === book.id ? updated : item),this.state.ignored,[book.id]);
+        this.showDetail(book.id);
+      })();
+    };
   }
 
   async deleteBook(id) {
@@ -2834,7 +2909,7 @@ class PrivateLibrary extends HTMLElement {
   backupJson() {
     const {books, ignored, purchases} = this.state;
     return JSON.stringify({format:"private_library", version:1, books, ignored,
-      ...(purchases ? {purchases:{orders:{}, subscriptions:{}, ...purchases}} : {})});
+      ...(purchases ? {purchases:{orders:{}, subscriptions:{}, wishlist:{}, ...purchases}} : {})});
   }
 
   async restoreBackup(backup) {

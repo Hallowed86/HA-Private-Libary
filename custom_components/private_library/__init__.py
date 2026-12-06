@@ -36,9 +36,12 @@ CONFIG_SCHEMA = vol.Schema({
 def valid_book_purchase(book):
     try:
         price(book.get("purchase_price", ""))
-        if book.get("purchase_date"):
-            iso_day(book["purchase_date"])
-        return True
+        price(book.get("sale_price", ""))
+        for key in ("purchase_date", "disposition_date"):
+            if book.get(key):
+                iso_day(book[key])
+        disposition = book.get("disposition", "")
+        return disposition in ("", "sold", "gifted") and (not book.get("sale_price") or disposition == "sold")
     except ValueError:
         return False
 
@@ -211,7 +214,8 @@ class InventoryView(HomeAssistantView):
                 return self.json({"message": "Der Bestand wurde auf einem anderen Gerät geändert. Bitte aktualisieren und erneut speichern."}, 409)
             next_state = {**self.state, "revision": self.state["revision"] + 1, "books": books, "ignored": ignored}
             if purchases is not None:
-                next_state["purchases"] = purchases
+                existing = self.state.get("purchases", {})
+                next_state["purchases"] = {**existing, **purchases}
             await self.store.async_save(next_state)
             self.state = next_state
         self.hass.states.async_set(

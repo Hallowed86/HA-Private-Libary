@@ -56,7 +56,7 @@ function cents(value) {
 export const formatPurchasePrice = value => currency(cents(value));
 
 export function purchasingTotals(books, purchases, year) {
-  const months = Array.from({length:12}, () => ({books:0, orders:0, subscriptions:0, skip:0, keep:0, sold:0}));
+  const months = Array.from({length:12}, () => ({books:0, orders:0, subscriptions:0, revenue:0, skip:0, keep:0, sold:0}));
   const index = value => {
     const match = /^(\d{4})-(0[1-9]|1[0-2])-\d{2}$/.exec(value || "");
     return match && Number(match[1]) === Number(year) ? Number(match[2]) - 1 : -1;
@@ -67,6 +67,7 @@ export function purchasingTotals(books, purchases, year) {
   };
   for (const book of books) {
     if (!book.purchase_source) add("books", book.purchase_date, book.purchase_price);
+    if (book.disposition === "sold") add("revenue", book.disposition_date, book.sale_price);
   }
   for (const order of Object.values(purchases?.orders || {})) {
     if (order.status !== "cancelled") add("orders", order.ordered, order.price);
@@ -102,21 +103,23 @@ export function purchaseSources(purchases, selected) {
 }
 
 export function purchaseStatistics(books, purchases, year) {
-  const labels = {books:"Einzelkäufe", orders:"Vorbestellungen", subscriptions:"Buch-Abos", ...decisions};
+  const labels = {books:"Einzelkäufe", orders:"Vorbestellungen", subscriptions:"Buch-Abos",
+    revenue:"Verkaufserlöse", ...decisions};
   const keys = Object.keys(labels);
   const rows = purchasingTotals(books, purchases, year);
-  const sums = keys.map(key => rows.reduce((sum, row) => sum + row[key], 0));
-  const formatted = values => values.map((value, i) => `<td>${i < 3 ? currency(value) : value}</td>`).join("");
-  const moneyTotal = values => values.slice(0, 3).reduce((sum, value) => sum + value, 0);
+  const sums = Object.fromEntries(keys.map(key => [key, rows.reduce((sum, row) => sum + row[key], 0)]));
+  const formatted = row => keys.map((key, i) => `<td>${i < 4 ? currency(row[key]) : row[key]}</td>`).join("");
+  const money = row => {
+    const gross = row.books + row.orders + row.subscriptions;
+    return `<td>${currency(gross)}</td><td>${currency(gross - row.revenue)}</td>`;
+  };
   return ui`<section class="analytics-section purchase-section"><h3>Buchausgaben und Abo-Entscheidungen</h3>
-    <p class="muted">Einzelkäufe nach Kaufdatum, Vorbestellungen nach Bestelldatum und Abos nach Zahlungsdatum. Verknüpfte Bücher zählen über den jeweiligen Kauf. Verkaufserlöse sind nicht abgezogen.</p>
+    <p class="muted">Einzelkäufe zählen nach Kaufdatum, Vorbestellungen nach Bestelldatum und Abos nach Zahlungsdatum. Verkaufserlöse mindern die Nettoausgaben im Verkaufsmonat.</p>
     <div class="purchase-table" tabindex="0" role="region" aria-label="Monats- und Jahresübersicht"><table>
-    <thead><tr><th scope="col">Monat</th>${Object.values(labels).map(label => `<th scope="col">${escape(tr(label))}</th>`).join("")}<th scope="col">Gesamt</th></tr></thead>
-    <tbody>${rows.map((row, i) => {
-      const values = keys.map(key => row[key]);
-      return `<tr><th scope="row">${escape(new Date(year, i, 1).toLocaleDateString(uiLocale(), {month:"long"}))}</th>${formatted(values)}<td>${currency(moneyTotal(values))}</td></tr>`;
-    }).join("")}</tbody>
-    <tfoot><tr><th scope="row">${year}</th>${formatted(sums)}<td>${currency(moneyTotal(sums))}</td></tr></tfoot>
+    <thead><tr><th scope="col">Monat</th>${Object.values(labels).map(label => `<th scope="col">${escape(tr(label))}</th>`).join("")}
+    <th scope="col">Ausgaben</th><th scope="col">Nettoausgaben</th></tr></thead>
+    <tbody>${rows.map((row, i) => `<tr><th scope="row">${escape(new Date(year, i, 1).toLocaleDateString(uiLocale(), {month:"long"}))}</th>${formatted(row)}${money(row)}</tr>`).join("")}</tbody>
+    <tfoot><tr><th scope="row">${year}</th>${formatted(sums)}${money(sums)}</tr></tfoot>
     </table></div></section>`;
 }
 
@@ -347,6 +350,49 @@ export function showPurchases(library, kind, initialGroup) {
         details(records().find(item => item.id === record.id));
       })();
     };
+  }
+
+  overview();
+}
+
+export function showWishlist(library) {
+  function overview() {
+    const entries = Object.values(library.state.purchases?.wishlist || {})
+      .sort((a,b) => a.title.localeCompare(b.title, uiLocale()));
+    const dialog = library.modal("Wunschliste", ui`<div class="purchase-section">
+      <button type="button" class="primary" data-wish-new>Buchwunsch hinzufügen</button>
+      <div class="purchase-list">${entries.map((entry, i) => ui`<button type="button" data-wish-index="${i}">
+        <strong>${escape(entry.title)}</strong><small>${escape(entry.author)}</small></button>`).join("") ||
+        ui`<p class="muted">Die Wunschliste ist leer.</p>`}</div></div>`);
+    dialog.querySelector("[data-wish-new]").onclick = () => editor({});
+    dialog.querySelectorAll("[data-wish-index]").forEach(button => {
+      button.onclick = () => editor(entries[Number(button.dataset.wishIndex)]);
+    });
+  }
+
+  function editor(entry) {
+    const dialog = library.modal("Wunschliste", ui`<div class="purchase-section"><form class="purchase-form">
+      ${input("title", "Titel", entry.title, "text", 'maxlength="200" required')}
+      ${input("author", "Autor:innen", entry.author, "text", 'maxlength="200"')}
+      ${textarea("notes", "Notizen", entry.notes)}
+      <div class="editor-toolbar"><button type="button" data-wish-back>Zur Übersicht</button><button class="primary">Speichern</button>
+      ${entry.id ? ui`<button type="button" class="danger" data-wish-remove>Eintrag löschen</button>` : ""}</div></form></div>`);
+    const form = dialog.querySelector("form");
+    dialog.querySelector("[data-wish-back]").onclick = overview;
+    form.onsubmit = event => {
+      event.preventDefault();
+      library.localAction(dialog, async () => {
+        const id = entry.id || globalThis.crypto?.randomUUID?.() || `wish-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        await library.savePurchase({kind:"wishlist",record:{...Object.fromEntries(new FormData(form)),id}});
+        overview();
+      })();
+    };
+    const remove = dialog.querySelector("[data-wish-remove]");
+    if (remove) remove.onclick = library.localAction(dialog, async () => {
+      if (!await library.confirmStyled("Diesen Buchwunsch löschen?", {accept:"Eintrag löschen", cancel:"Abbrechen"})) return;
+      await library.savePurchase({kind:"wishlist",record:{id:entry.id},remove:true});
+      overview();
+    });
   }
 
   overview();

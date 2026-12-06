@@ -49,6 +49,12 @@ def dates(record, *keys):
 
 
 def normalized_purchase(record, kind):
+    if kind == "wishlist":
+        item = {"id":identifier(record["id"]), "title":field(record,"title"),
+                "author":field(record,"author"), "notes":field(record,"notes",4000)}
+        if not item["title"]:
+            raise ValueError("title")
+        return item
     item = {
         "id": identifier(record["id"]),
         "title": field(record, "title"),
@@ -107,7 +113,9 @@ def normalized_purchase(record, kind):
 
 def normalize_purchases(value):
     result = {}
-    for kind in ("orders", "subscriptions"):
+    for kind in ("orders", "subscriptions", "wishlist"):
+        if kind == "wishlist" and kind not in value:
+            continue
         records = value[kind]
         if not isinstance(records, dict):
             raise ValueError(kind)
@@ -121,13 +129,13 @@ def normalize_purchases(value):
 
 
 def apply_purchase_change(purchases, change, books):
-    kind = choice(change, "kind", {"orders", "subscriptions"})
+    kind = choice(change, "kind", {"orders", "subscriptions", "wishlist"})
     records = purchases.get(kind, {}).copy()
     record = change["record"]
     item_id = identifier(record["id"])
     prior = records.get(item_id)
     if change.get("remove") is True:
-        prefix = ("order:" if kind == "orders" else "subscription:") + item_id
+        prefix = {"orders":"order:", "subscriptions":"subscription:", "wishlist":"wishlist:"}[kind] + item_id
         if any(book.get("purchase_source") == prefix or book.get("purchase_source", "").startswith(prefix + ":")
                for book in books):
             raise ValueError("linked purchase")
@@ -135,11 +143,11 @@ def apply_purchase_change(purchases, change, books):
     else:
         if kind == "orders":
             record = {**record, "history": (prior or {}).get("history", [])}
-        elif "month" in change:
+        elif kind == "subscriptions" and "month" in change:
             if prior is None or prior["status"] == "waiting":
                 raise ValueError("subscription")
             record = {**prior, "months": {**prior["months"], change["month"]: change["monthly"]}}
-        else:
+        elif kind == "subscriptions":
             # The editor submits only fields applicable to the selected status.
             record = {**(prior or {}), **record, "months": (prior or {}).get("months", {})}
         item = normalized_purchase(record, kind)
