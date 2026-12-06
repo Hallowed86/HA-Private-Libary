@@ -1,0 +1,17 @@
+{
+  "domain": "private_library",
+  "name": "Private Bibliothek",
+  "version": "1.0.0",
+  "documentation": "https://github.com/Hallowed86/Private-Libary#installation-mit-hacs",
+  "codeowners": [
+    "@Hallowed86"
+  ],
+  "dependencies": [
+    "http",
+    "frontend",
+    "panel_custom"
+  ],
+  "iot_class": "local_polling",
+  "requirements": [],
+  "issue_tracker": "https://github.com/Hallowed86/Private-Libary/issues"
+}
