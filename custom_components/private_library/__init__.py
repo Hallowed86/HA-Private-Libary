@@ -76,6 +76,20 @@ def valid_pair(value, ids):
 
 
 async def async_setup(hass, config):
+    """Keep existing YAML installations enabled."""
+    if DOMAIN in config:
+        return await async_setup_library(hass)
+    return True
+
+
+async def async_setup_entry(hass, entry):
+    """Enable the library from the integration settings."""
+    if DOMAIN not in hass.data:
+        return await async_setup_library(hass)
+    return True
+
+
+async def async_setup_library(hass):
     """Register the shared inventory and the sidebar panel."""
     store = Store(hass, 1, DOMAIN, private=True)
     state = await store.async_load() or {"revision": 0, "books": [], "ignored": []}
@@ -118,6 +132,7 @@ async def async_setup(hass, config):
         "sensor.private_library_books", len(state["books"]),
         {"friendly_name": "Bibliothek – Bücher", "icon": "mdi:bookshelf"},
     )
+    hass.data[DOMAIN] = inventory
     return True
 
 

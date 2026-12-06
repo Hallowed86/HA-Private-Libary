@@ -20,24 +20,37 @@
 
 *Das Bücherzimmer ist Teil der Integration und wächst mit der Sammlung.*
 
+## Ansichten aus Home Assistant
+
+Die Screenshots stammen aus der laufenden Integration. Einzelne Beschriftungen können je nach Version abweichen.
+
+### Buchkalender und Erinnerungen
+
+![Monatsansicht des Buchkalenders in Home Assistant](docs/images/calendar.webp)
+
+Unter **Buchkalender → Termin hinzufügen** legst du eine Neuerscheinung oder einen SE Pre-Order an. Du kannst eine Person oder beide auswählen. In den Erinnerungseinstellungen wählst du pro Person die Companion-Geräte und den Zeitpunkt für Neuerscheinungen. Bei als vorbestellt markierten Neuerscheinungen entfällt die Erinnerung. SE Pre-Orders werden 30 und 5 Minuten vor dem Start angekündigt. Ein hinterlegter Bestelllink öffnet die Bestellseite direkt aus der Mitteilung. Nach der Bestellung lässt sich ein Lieferzeitraum hinterlegen.
+
+### Lesetracker auf dem iPhone
+
+<img src="docs/images/tracker.webp" alt="Lesetracker mit mehreren Büchern, Favoriten und Prozentanzeige" width="360">
+
+Mehrere Bücher und Hörbücher lassen sich parallel verfolgen. Favoriten stehen oben. Ein Tipp auf den Titel klappt die Fortschrittseingabe aus. Bei Büchern aus dem eigenen Bestand übernimmt die Bibliothek den Lesestatus. Titel aus einer Leihbibliothek erfasst du im Bereich **Ausgeliehen**. Die Rückgabefrist erscheint im Kalender und das tatsächliche Rückgabedatum blendet den Titel im Tracker aus.
+
+### Statistik
+
+![Statistik mit Sammlungen, Leseverlauf und Tracker in Home Assistant](docs/images/statistics.webp)
+
+Die Statistik zeigt den Leseverlauf und die pro Tag erfassten Seiten. Eigener Bestand und ausgeliehene Titel werden getrennt ausgewiesen. Für Hörbücher errechnet sich der Seitenfortschritt aus der Wiedergabeposition im Verhältnis zur Gesamtlaufzeit und zur Seitenzahl der Buchausgabe. Die Abspielgeschwindigkeit muss dabei nicht zusätzlich eingegeben werden.
+
 ## Installation mit HACS
 
-1. In HACS das Menü **Benutzerdefinierte Repositories** öffnen.
-2. [Hallowed86/Private-Libary](https://github.com/Hallowed86/Private-Libary) als Kategorie **Integration** hinzufügen.
-3. **Private Bibliothek** herunterladen.
-4. Die Integration wie unten beschrieben einmal in `configuration.yaml` aktivieren und Home Assistant vollständig neu starten.
+1. [Private Bibliothek in HACS öffnen](https://my.home-assistant.io/redirect/hacs_repository/?owner=Hallowed86&repository=Private-Libary&category=integration) und herunterladen.
+2. Home Assistant neu starten.
+3. **Einstellungen → Geräte & Dienste → Integration hinzufügen** öffnen, **Private Bibliothek** auswählen und bestätigen. Danach erscheint **Bibliothek** in der Seitenleiste.
 
-## Aktivierung in Home Assistant
+Alternativ in HACS **Benutzerdefinierte Repositories** öffnen und `Hallowed86/Private-Libary` als **Integration** hinzufügen. Für eine manuelle Installation den vollständigen Ordner `custom_components/private_library` in den entsprechenden Konfigurationsordner kopieren und ab Schritt 2 fortfahren.
 
-Einmal in `configuration.yaml` ergänzen:
-
-```yaml
-private_library:
-```
-
-Danach die Konfiguration prüfen, Home Assistant neu starten und **Bibliothek** in der Seitenleiste öffnen.
-
-Für die manuelle Installation den Ordner `custom_components/private_library` mit allen Unterordnern nach `/config/custom_components/private_library` kopieren. Anschließend die Integration wie oben aktivieren. Vor einem Update ein vollständiges Home-Assistant-Backup der Konfiguration sichern.
+Bestehende Installationen mit `private_library:` in der YAML-Datei funktionieren weiter. Für den Umstieg die Integration einmal über die Oberfläche hinzufügen. Danach kann der YAML-Eintrag entfernt werden. Beide Wege verwenden denselben gespeicherten Bestand.
 
 Der ISBN-Scanner benötigt einen sicheren Browserkontext und Kameraberechtigung. Die Kalendererinnerungen nutzen die in Home Assistant registrierten Companion-Geräte.
 

@@ -20,20 +20,37 @@ Private Library adds a shared book collection, book calendar and reading tracker
 
 *The book room in the integration grows with your collection.*
 
+## Screenshots from Home Assistant
+
+These screenshots were taken in the running integration. Some labels may vary by version.
+
+### Book calendar and reminders
+
+![Monthly book calendar in Home Assistant](docs/images/calendar.webp)
+
+Open the book calendar and add a release or special-edition pre-order. Choose one or both recipients. Each person can have multiple Companion devices and their own release reminder schedule. A release marked as pre-ordered skips the reminder. Special-edition pre-order reminders arrive 30 and 5 minutes before the start. A saved order link opens the order page from the notification, and you can record the expected delivery window after ordering.
+
+### Reading tracker on iPhone
+
+<img src="docs/images/tracker.webp" alt="Reading tracker showing multiple books, favorites, and progress percentages" width="360">
+
+Track several books or audiobooks at once. Favorites appear first, and tapping a title opens its progress form. The collection reflects the reading status of owned books. Keep library loans in the **Borrowed** tab. The due date appears in the calendar, and recording the actual return hides the title in the tracker.
+
+### Statistics
+
+![Collection, reading history and tracker statistics in Home Assistant](docs/images/statistics.webp)
+
+See your reading history and pages logged per day, with separate figures for owned and borrowed books. Audiobook position is converted to pages using the total runtime and the page count of the print or digital edition. The playback position already reflects the listening progress at any speed.
+
 ## Install with HACS
 
-1. Open **Custom repositories** in HACS.
-2. Add [Hallowed86/Private-Libary](https://github.com/Hallowed86/Private-Libary) as an **Integration**.
-3. Download **Private Bibliothek**.
-4. Add the following once to Home Assistant's `configuration.yaml`:
+1. [Open Private Library in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=Hallowed86&repository=Private-Libary&category=integration) and download it.
+2. Restart Home Assistant.
+3. Open **Settings → Devices & services → Add integration**, select **Private Bibliothek** and confirm. **Library** then appears in the sidebar.
 
-   ```yaml
-   private_library:
-   ```
+You can also add `Hallowed86/Private-Libary` under **Custom repositories** in HACS as an **Integration**. For a manual installation, copy the complete `custom_components/private_library` folder into your Home Assistant configuration and continue from step 2.
 
-5. Check the configuration, restart Home Assistant and open the library in the sidebar.
-
-For manual installation, copy the complete `custom_components/private_library` folder into `/config/custom_components/private_library` and follow steps 4 and 5. Back up your full Home Assistant configuration before updating.
+Existing YAML setups with `private_library:` continue to work. To switch, add the integration from settings, then remove the YAML entry. Both methods use the same stored collection.
 
 Camera scanning requires a secure browser context and permission to use the camera. Reminders use devices registered with the Home Assistant Companion app.
 
