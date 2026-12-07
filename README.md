@@ -1,86 +1,130 @@
 # Private Bibliothek für Home Assistant
 
-[English documentation](README.en.md) · [MIT-Lizenz](LICENSE) · [Änderungsverlauf](CHANGELOG.md)
+[Installation mit HACS](#installation-mit-hacs) · [English documentation](README.en.md) · [Änderungsverlauf](CHANGELOG.md) · [MIT-Lizenz](LICENSE)
 
-![Bergpanorama der Bibliothek](custom_components/private_library/www/illustrations/hero-mountains.webp)
+Verwalte deine Büchersammlung, Vorbestellungen und deinen Lesefortschritt direkt in Home Assistant. Die folgenden Live-Aufnahmen zeigen, wo du die Funktionen findest und wie du sie nutzt.
 
-**Private Bibliothek** ist eine gemeinsame Büchersammlung mit Buchkalender und Lesetracker direkt in Home Assistant. Sie startet mit einem leeren Bestand und verwendet automatisch die in Home Assistant gewählte Sprache. Deutsch und Englisch sind verfügbar. Nach einem Sprachwechsel die Bibliotheksseite neu laden.
+![Startseite der Privaten Bibliothek im hellen Theme](docs/images/v1.2.0/start-hell.jpg)
 
-## Was die Integration kann
+## Startseite, Kacheln und Themes
 
-| Bereich | Funktionen |
-| --- | --- |
-| **Büchersammlung** | Bücher mit Format, Standort, Lesestatus, Bewertung und Cover verwalten. Per ISBN-Scanner oder Online-Katalog erfassen. CSV und JSON importieren und exportieren. |
-| **Buchkalender** | Neuerscheinungen, SE Pre-Orders, Lieferzeiträume und Rückgaben im Monatskalender sehen. Pro Termin bestimmen, wer eine Erinnerung bekommt. |
-| **Erinnerungen** | Zwei frei benennbare Personen mit je mehreren Companion-Geräten einrichten. SE Pre-Orders werden 30 und 5 Minuten vorher mit Bestelllink angekündigt. |
-| **Lesetracker** | Mehrere Bücher und Hörbücher parallel verfolgen, Favoriten markieren und Fortschritt anzeigen. Geliehene Titel separat erfassen. |
-| **Statistik** | Leseverlauf und gelesene Seiten pro Zeitraum auswerten. Hörfortschritt wird anhand der Wiedergabeposition in Buchseiten umgerechnet. |
+Die Startseite zeigt den Bestand und bietet direkten Zugriff auf Kalender, Lesetracker, Statistik, Abos, Vorbestellungen, Wartelisten und Wunschliste. Unter **Karten anpassen** blendest du einzelne Kacheln ein oder aus und änderst ihre Reihenfolge durch Ziehen. Mit **Fertig** verlässt du die Bearbeitung.
 
-![Illustration der wachsenden Bibliothek](custom_components/private_library/www/illustrations/approved-fantasy-room.webp)
+![Bibliothek im dunklen Theme](docs/images/v1.2.0/start-dunkel.jpg)
 
-*Das Bücherzimmer ist Teil der Integration und wächst mit der Sammlung.*
+Unter **Optionen → Darstellung (App) → Farbmodus & Akzentfarbe** wählst du **Hell**, **Dunkel** oder **System** und stellst die Akzentfarbe ein. Übernimm das Theme und speichere anschließend die Einstellungen.
 
-## Neu in v1.2.0
+![Farbmodus und Akzentfarbe in den Einstellungen](docs/images/v1.2.0/design.jpg)
 
-[Funktionsanleitung mit Live-Screenshots](docs/funktionen.md) · [Änderungsverlauf](CHANGELOG.md#v120)
+## Bücher hinzufügen und bearbeiten
 
-## Neu in v1.1.0
+Öffne **＋ Buch hinzufügen**. Gib Titel und Autor:innen ein, suche online oder verwende den ISBN-Scanner, wenn Browser und Kamera ihn unterstützen. Die Sprungmarken führen zu Standort, Ausgabe, Lesestatus und Kaufdaten. In **Buchinformationen** öffnet **Bearbeiten** dieselbe Maske für einen bestehenden Titel.
 
-### Buch-Abos und Wartelisten
+![Buchformular mit Online-Suche, ISBN-Scanner und Cover-Auswahl](docs/images/v1.2.0/buch-hinzufuegen.jpg)
 
-Öffne oben in der Bibliothek **Buch-Abos**. Unter **Status** wechselst du zwischen aktiven Abos, Wartelisten und gekündigten Abos. Über **Bearbeiten** legst du bei einem Abo den monatlichen Richtpreis, Skip-Grenzen für zwölf Monate und aufeinanderfolgende Skips sowie einen monatlichen Stichtag fest. Unter **Monat erfassen** wählst du **Skip**, **Behalten** oder **Verkauft**. Für bezahlte Monate kannst du Betrag und Zahlungsdatum speichern. Beim Überschreiten einer Skip-Regel erscheint eine Rückfrage.
+![Buchinformationen mit Cover, Ausgabe und Lesestatus](docs/images/v1.2.0/buchdetails.jpg)
 
-Die Karte **Wartelisten** öffnet die Warteliste direkt. Wähle **Wartelistenplatz hinzufügen**, um den Anbieter oder das Abo, dein Eintragungsdatum und den erwarteten Einladungsmonat zu erfassen. Bei einer Aufnahme kannst du den Eintrag über **Bearbeiten → Status** auf ein aktives Abo umstellen.
+## Suchen, filtern, sortieren und Ansichten wechseln
 
-### Vorbestellungen und Buchausgaben
+Suche nach Titel, Autor:in, ISBN, Reihe, Tags oder Standort. Unter **Filter** schränkst du den Bestand nach Kriterien wie Lesestatus, Format oder Regal ein. Unter **Sortieren** wählst du Kriterium und Reihenfolge. **Bücher auswählen** ermöglicht gemeinsame Änderungen an mehreren Titeln.
 
-Über **Vorbestellungen → Vorbestellung hinzufügen** erfasst du Kosten, Bestelldatum, Early Access, Versandstatus, den erwarteten Liefermonat oder ein Lieferfenster sowie Notizen und Probleme. Änderungen am Versandstatus erscheinen im Statusverlauf.
+![Suchleiste und Bestandsfilter](docs/images/v1.2.0/filter.jpg)
 
-Beim Hinzufügen oder Bearbeiten eines Buchs findest du unter **Kauf** den optionalen Kaufpreis und das Kaufdatum. Gehört das Buch zu einer Vorbestellung oder einem Abo-Monat, wähle den passenden Eintrag unter **Kaufzuordnung**. **Statistik → Buchausgaben und Abo-Entscheidungen** zeigt die Monats- und Jahressummen in EUR. Verknüpfte Bücher zählen über den zugeordneten Kauf. Stornierte Vorbestellungen und übersprungene Abo-Monate werden bei den Ausgaben ausgelassen.
+Mit **Ansicht wechseln** schaltest du zwischen Cover-Galerie, Liste und Regalansichten um. Im Buchformular unter **Cover** kannst du ein eigenes Cover, einen Buchrücken oder einen Farbschnitt als Datei hinzufügen oder fotografieren. Die Regalansicht verwendet die hinterlegten Ansichten des Buchs.
 
-### Karten, Ansichtswechsel und eigene Regalbilder
+![Listenansicht der Bücher](docs/images/v1.2.0/listenansicht.jpg)
 
-Unter **Karten anpassen** blendest du Dashboard-Karten ein oder aus und ordnest sie per Ziehen neu an. **Ansicht wechseln** daneben schaltet durch Cover-Galerie, Liste, Regal mit Cover, Buchrücken und Farbschnitt. Die Regalansichten halten Bände derselben Reihe zusammen.
+## Buchkalender und Erinnerungen
 
-Im Buchformular kannst du unter **Cover** für Buchrücken und Farbschnitt jeweils eine Bilddatei auswählen oder ein Foto aufnehmen. Wenn kein eigenes Bild hinterlegt ist, erzeugt die Regalansicht eine Darstellung mit dem Buchtitel. Auf dem iPhone öffnet das mittige Plus zwischen **Kalender** und **Tracker** das Buchformular.
+Unter **Buchkalender → Termin hinzufügen** legst du eine Bucherscheinung oder einen **SE Pre-Order** an. Beim Pre-Order kannst du Uhrzeit und Bestelllink hinterlegen. Gleiche Terminarten werden pro Tag in einem Symbol mit Anzahl zusammengefasst. Wähle einen Kalendertag, um die einzelnen Einträge zu öffnen.
 
-### Lesestatistik und gelesene Bücher
+![Buchkalender mit Terminarten und Monatsübersicht](docs/images/v1.2.0/kalender.jpg)
 
-Unter **Statistik → Leseverlauf** wählst du ein ganzes Jahr, einen Monat oder einen Zeitraum aus mehreren Monaten. Für ein Quartal wählst du zum Beispiel Januar bei **Monat ab** und März bei **Monat bis**. **Gelesene Bücher im Zeitraum** zeigt Cover, Titel, Autor:innen und, falls vorhanden, Reihe und Band. Der neueste Abschluss steht oben.
+In den Erinnerungseinstellungen des Kalenders ordnest du den Personen ihre Home-Assistant-Companion-Geräte zu. Beim Termin wählst du die Empfänger. SE Pre-Orders erinnern 30 und 5 Minuten vor dem Start. Sobald du **Bestellt** setzt, enden die Bestellerinnerungen. Für gelieferte Bestellungen setzt du **Angekommen** und trägst das Ankunftsdatum ein.
 
-Im Abschnitt **Lesetracker · Seiten pro Tag** zeigt **Lesen in Pixeln** die erfassten Leseseiten als farbige Tagesfelder. Der Durchschnitt für das laufende Kalenderjahr berücksichtigt alle Kalendertage seit dem 1. Januar einschließlich heute. Hörbuchfortschritt ist separat ausgewiesen.
+![Erinnerungseinstellungen mit geschwärzten Namen und Geräten](docs/images/v1.2.0/erinnerungen.jpg)
 
-### Verkäufe, Ankunft und Wunschliste
+## Vorbestellungen
 
-- Öffne ein Buch und wähle **Verkauft/Verschenkt**. Erfasse den Status und das Datum sowie bei einem Verkauf optional den Erlös in EUR. Der Bucheintrag und seine Lesedaten bleiben erhalten. Die Ausgabenstatistik zeigt den Erlös und zieht ihn im Verkaufsmonat von den Ausgaben ab.
-- Bearbeite im **Buchkalender** eine bestellte Vorbestellung, aktiviere **Angekommen** und gib das Ankunftsdatum an. Der Kalender markiert den tatsächlichen Liefertag. Mehrere Einträge derselben Art zeigt er mit einer Zahl am Symbol. Tippe auf den Tag für alle Einträge.
-- Die Dashboard-Karte **Wunschliste** öffnet deine Buchwünsche. Über **Buchwunsch hinzufügen** erfasst du Titel, Autor:innen und Notizen. Wunschbücher zählen nicht zum Bestand.
+Die Kachel **Vorbestellungen** zeigt die Übersicht mit Statusfilter. Als **Bestellt** markierte SE Pre-Orders aus dem Buchkalender erscheinen automatisch. **Im Buchkalender öffnen** springt zum Termin. Dort führt **Vorbestellung öffnen** zurück zur Übersicht des Eintrags. Auch eigenständige Vorbestellungen lassen sich anlegen, etwa mit Kosten, Lieferfenster, Versandstatus und Notizen.
 
-### JSON-Backup
+![Vorbestellungen mit Statusfilter](docs/images/v1.2.0/vorbestellungen.jpg)
 
-Unter **Optionen → Daten & Sicherheit → Import & Backup** sicherst du Bücher einschließlich eigener Bilder sowie Abos, Vorbestellungen und die Wunschliste als JSON. Beim Wiederherstellen eines älteren JSON-Backups ohne Kaufdaten werden die Bücher wiederhergestellt und vorhandene Abos und Vorbestellungen beibehalten.
+![Vorbestellungsdetails mit Link zum Buchkalender](docs/images/v1.2.0/vorbestellung-details.jpg)
 
-## Ansichten aus Home Assistant
+![Schaltfläche Vorbestellung öffnen im Kalender](docs/images/v1.2.0/kalender-verknuepfung.jpg)
 
-Die Screenshots stammen aus der laufenden Integration. Einzelne Beschriftungen können je nach Version abweichen.
+## Buch-Abos und Kaufzuordnungen
 
-### Buchkalender und Erinnerungen
+Öffne **Buch-Abos → Abo hinzufügen**. Erfasse Startmonat und -jahr, Rhythmus, Richtpreis und gegebenenfalls Skip-Regeln. Der Rhythmus kann monatlich, zweimonatlich oder quartalsweise sein. Unter **Monat erfassen** speicherst du für eine Ausgabe die Entscheidung, den Betrag und das Zahlungsdatum. Die Abo-Details zeigen die verbrauchten Skips.
 
-![Monatsansicht des Buchkalenders in Home Assistant](docs/images/calendar.webp)
+![Abo-Details mit Rhythmus und Entscheidungen nach Monat](docs/images/v1.2.0/abo-details.jpg)
 
-Unter **Buchkalender → Termin hinzufügen** legst du eine Neuerscheinung oder einen SE Pre-Order an. Du kannst eine Person oder beide auswählen. In den Erinnerungseinstellungen wählst du pro Person die Companion-Geräte und den Zeitpunkt für Neuerscheinungen. Bei als vorbestellt markierten Neuerscheinungen entfällt die Erinnerung. SE Pre-Orders werden 30 und 5 Minuten vor dem Start angekündigt. Ein hinterlegter Bestelllink öffnet die Bestellseite direkt aus der Mitteilung. Nach der Bestellung lässt sich ein Lieferzeitraum hinterlegen.
+Wähle im Buchformular unter **Kauf → Kaufzuordnung** den passenden Abo-Monat oder die Vorbestellung. Im Abo-Monat erscheinen zugeordnete Bücher unter dem Formular mit Cover, Titel und Autor:in. Die Zuordnung wird auch am Buch angezeigt.
 
-### Lesetracker auf dem iPhone
+![Abo-Monat mit zugeordneten Büchern](docs/images/v1.2.0/abo-monat.jpg)
 
-<img src="docs/images/tracker.webp" alt="Lesetracker mit mehreren Büchern, Favoriten und Prozentanzeige" width="360">
+## Wartelisten
 
-Mehrere Bücher und Hörbücher lassen sich parallel verfolgen. Favoriten stehen oben. Ein Tipp auf den Titel klappt die Fortschrittseingabe aus. Bei Büchern aus dem eigenen Bestand übernimmt die Bibliothek den Lesestatus. Titel aus einer Leihbibliothek erfasst du im Bereich **Ausgeliehen**. Die Rückgabefrist erscheint im Kalender und das tatsächliche Rückgabedatum blendet den Titel im Tracker aus.
+Unter **Wartelisten → Wartelistenplatz hinzufügen** erfasst du den Anbieter, das Eintragungsdatum und den erwarteten Einladungsmonat. Sobald du ein Abo hast, kannst du den Eintrag bearbeiten und den Status auf **Aktive Abos** setzen.
 
-### Statistik
+![Wartelisten mit erwarteten Einladungsmonaten](docs/images/v1.2.0/wartelisten.jpg)
 
-![Statistik mit Sammlungen, Leseverlauf und Tracker in Home Assistant](docs/images/statistics.webp)
+## Wunschliste
 
-Die Statistik zeigt den Leseverlauf und die pro Tag erfassten Seiten. Eigener Bestand und ausgeliehene Titel werden getrennt ausgewiesen. Für Hörbücher errechnet sich der Seitenfortschritt aus der Wiedergabeposition im Verhältnis zur Gesamtlaufzeit und zur Seitenzahl der Buchausgabe. Die Abspielgeschwindigkeit muss dabei nicht zusätzlich eingegeben werden.
+Unter **Wunschliste → Buchwunsch hinzufügen** erfasst du einen kurzen Wunsch mit Titel, Autor:in, optionaler ISBN oder ASIN und Notizen. Für eine vollständige Buchkarte verwendest du das normale Buchformular und setzt den **Lesestatus** auf **Wunschliste**. Die Buchkarte erscheint in der Wunschliste. Wenn das Buch einzieht, änderst du den Status beispielsweise auf **Ungelesen**. Dann zählt es zum Bestand.
+
+![Wunschliste in der Live-Integration](docs/images/v1.2.0/wunschliste.jpg)
+
+![Buchformular mit Lesestatus](docs/images/v1.2.0/lesestatus.jpg)
+
+## Käufe, Verkäufe und Geschenke
+
+Unter **Buch bearbeiten → Kauf** kannst du Preis, Währung und Kaufdatum hinterlegen. Verknüpfte Abo-Ausgaben und Vorbestellungen werden über die zugehörige Zahlung erfasst.
+
+![Kauffelder in der Buchkarte](docs/images/v1.2.0/kauf.jpg)
+
+Öffne **Buchinformationen → Verkauft/Verschenkt**. Wähle den Status, erfasse das Datum und bei einem Verkauf optional Preis und Währung. Ausgeschiedene Titel sind unter **Filter → Verkauft oder verschenkt** auffindbar. Zimmer, Regal und Fach werden geleert, und das Buch fällt aus dem Bestandszähler. Der Verkaufserlös mindert die Nettoausgaben im Verkaufsmonat.
+
+![Formular zum Verkaufen oder Verschenken](docs/images/v1.2.0/verkauft-verschenkt.jpg)
+
+## Lesetracker für Bücher und Hörbücher
+
+Öffne **Lesetracker → Eigener Bestand → Buch aus Bestand hinzufügen** oder wechsle zu **Ausgeliehen**. Wähle Lesen oder Hören. Trage bei einem Buch die erreichte Seite ein und bei einem Hörbuch die Wiedergabeposition. Der Stern pinnt einen laufenden Titel oben an. Geliehene Bücher kannst du mit Rückgabefrist und tatsächlichem Rückgabedatum führen. Korrigierst du die Seitenzahl einer verknüpften Buchausgabe, wird ihre Gesamtseitenzahl im Tracker aktualisiert. Der gespeicherte Lesefortschritt bleibt erhalten.
+
+![Lesetracker mit Fortschritt und Favoriten](docs/images/v1.2.0/lesetracker.jpg)
+
+## Lesestatistik, Leseliste und Ausgaben
+
+Öffne **Statistik → Statistik anpassen**, um Bereiche ein- oder auszublenden. Wähle für den Leseverlauf und die Leseliste bei Bedarf Jahr, Start- und Endmonat oder einen einzelnen Tag. Die gelesenen Bücher erscheinen nach Abschlussdatum mit Cover, Titel, Autor:in und gegebenenfalls Reihe und Band.
+
+![Auswahl der sichtbaren Statistikbereiche](docs/images/v1.2.0/statistik-auswahl.jpg)
+
+![Kennzahlen, Sammlungen und Leseverlauf am Desktop](docs/images/v1.2.0/statistik.jpg)
+
+![Gelesene Bücher im gewählten Zeitraum](docs/images/v1.2.0/statistik-leseliste.jpg)
+
+Unter **Buchausgaben und Abo-Entscheidungen** siehst du Monats- und Jahressummen für Käufe, Vorbestellungen, Abos und Verkaufserlöse. Wähle **EUR** oder **USD**. Die Summen werden je Währung berechnet. Bei ausschließlich eingeblendeten Buchausgaben genügt die Jahresauswahl.
+
+![Monats- und Jahressummen der Buchausgaben](docs/images/v1.2.0/ausgaben.jpg)
+
+## Lesen in Pixeln und Seiten pro Tag
+
+Aktiviere unter **Statistik anpassen** die Bereiche **Lesetracker · Seiten pro Tag** und **Lesen in Pixeln**. Die Jahresmatrix färbt Tage nach der gelesenen Seitenzahl. Bei mehreren erfassten Jahren wählst du das Jahr aus. Der Tagesdurchschnitt für das laufende Jahr verwendet die Kalendertage vom 1. Januar bis einschließlich heute.
+
+![Lesen in Pixeln und Seiten pro Tag](docs/images/v1.2.0/lesen-in-pixeln.jpg)
+
+## Import, Export und Backup
+
+Unter **Optionen → Daten & Sicherheit → Import & Backup** importierst oder exportierst du Buchdaten per CSV und sicherst den Bestand als JSON. Das JSON-Backup kann eigene Cover sowie Abo- und Vorbestellungsdaten enthalten. Für Kalender, Tracker und Instanzeinstellungen nutze ein vollständiges Home-Assistant-Backup.
+
+![Import, Export und Backup in den Optionen](docs/images/v1.2.0/import-backup.jpg)
+
+## Wachsendes Bücherzimmer
+
+Klicke auf das Buchsymbol neben der Bibliotheksüberschrift. Das illustrierte Bücherzimmer zeigt den aktuellen Bestand und den Fortschritt zum nächsten Ausbau. Über die Meilensteine kannst du weitere Ausbaustufen ansehen.
+
+![Wachsendes Bücherzimmer mit Meilensteinansicht](docs/images/v1.2.0/buecherzimmer.jpg)
 
 ## Installation mit HACS
 
