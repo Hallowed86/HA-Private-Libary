@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "private_library"
 
@@ -31,6 +31,60 @@ with patch.dict(sys.modules, {"homeassistant.components.http": http}):
     backup = load("backup")
 
 
+core = ModuleType("homeassistant.core")
+core.callback = lambda function: function
+events = ModuleType("homeassistant.helpers.event")
+events.async_track_time_interval = lambda *args: None
+storage = ModuleType("homeassistant.helpers.storage")
+storage.Store = object
+with patch.dict(sys.modules, {"homeassistant.components.http":http, "homeassistant.core":core,
+                              "homeassistant.helpers.event":events, "homeassistant.helpers.storage":storage}):
+    planner = load("planner")
+
+
+class TrackerTests(unittest.TestCase):
+    def test_book_correction_keeps_reading_progress_and_logs(self):
+        entry = {"pages":373,"duration":0,"position":155,"log":{"a":{"pages":155}}}
+        changed = planner.sync_entry_pages(entry, 325)
+        self.assertEqual(changed["pages"], 325)
+        self.assertEqual(changed["position"], 155)
+        self.assertEqual(changed["log"], entry["log"])
+        self.assertEqual(planner.sync_entry_pages(changed, 0), changed)
+        completed = planner.sync_entry_pages(entry | {"position":373}, 410)
+        self.assertTrue(planner.finished(completed))
+
+
+    def test_book_correction_repairs_mismatched_tracker_total(self):
+        entry = {"mode":"read", "pages":373, "inventory_pages":399, "duration":0,
+                 "position":155, "log":{"a":{"pages":155}}}
+        changed = planner.sync_entry_pages(entry, 399)
+        self.assertEqual(changed, entry | {"pages":399})
+        self.assertIs(planner.sync_entry_pages(changed, 399), changed)
+        audio = entry | {"mode":"audio", "duration":36000}
+        self.assertIs(planner.sync_entry_pages(audio, 399), audio)
+
+
+class TrackerApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_opening_tracker_repairs_old_total_without_losing_progress(self):
+        entry = {"id":"tracker-1", "source":"owned", "book_id":"book-1", "mode":"read",
+                 "pages":373, "inventory_pages":340, "duration":0, "position":155,
+                 "log":{"first":{"date":"2026-12-07", "pages":155}}}
+        inventory = SimpleNamespace(state={"books":[
+            {"id":"book-1", "title":"Testbuch", "status":"Lese ich", "pages":"340"}
+        ]})
+        hass = SimpleNamespace(config=SimpleNamespace(time_zone="Europe/Berlin"),
+                               services=SimpleNamespace(async_services=lambda: {}))
+        store = SimpleNamespace(async_save=AsyncMock())
+        view = planner.PlannerView(hass, store, {"events":{}, "entries":{entry["id"]:entry},
+                                                "settings":{}, "excluded_reading":[]}, inventory)
+        status, payload = await view.get(None)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["entries"][entry["id"]], entry | {"pages":340})
+        store.async_save.assert_awaited_once_with(view.state)
+        await view.get(None)
+        store.async_save.assert_awaited_once()
+
+
 class PurchaseTests(unittest.TestCase):
     def setUp(self):
         self.order = {"id":"o1", "title":"Synthetische Vorbestellung", "status":"ordered",
@@ -41,6 +95,19 @@ class PurchaseTests(unittest.TestCase):
 
     def change(self, prior, kind, record, **kwargs):
         return purchases.apply_purchase_change(prior, {"kind":kind, "record":record, **kwargs}, [])
+
+    def test_subscription_interval_defaults_and_survives_month_updates(self):
+        record = self.subscription | {"status":"active"}
+        state = self.change({}, "subscriptions", record)
+        self.assertEqual(state["subscriptions"]["s1"]["interval"], "monthly")
+        for interval in ("bimonthly", "quarterly"):
+            state = self.change(state, "subscriptions", record | {"interval":interval})
+            state = self.change(state, "subscriptions", {"id":"s1"}, month="2026-01",
+                                monthly={"decision":"keep"})
+            restored = purchases.normalize_purchases({"orders":{}, **state})
+            self.assertEqual(restored["subscriptions"]["s1"]["interval"], interval)
+        with self.assertRaises(ValueError):
+            self.change(state, "subscriptions", record | {"interval":"weekly"})
 
     def test_orders_track_initial_status_and_only_status_changes(self):
         state = self.change({}, "orders", self.order)
@@ -84,13 +151,25 @@ class PurchaseTests(unittest.TestCase):
         self.assertEqual(state["subscriptions"]["s1"]["joined"], "2026-12-06")
 
     def test_wishlist_add_edit_remove_and_backup(self):
-        item = {"id":"w1", "title":"Synthetischer Buchwunsch", "author":"Beispiel", "notes":"Test"}
+        item = {"id":"w1", "title":"Synthetischer Buchwunsch", "author":"Beispiel", "notes":"Test", "isbn":"978-0-00-000000-1", "asin":"B000TEST01"}
         state = self.change({}, "wishlist", item)
         backup_state = {"orders":{}, "subscriptions":{}, **state}
         self.assertEqual(purchases.normalize_purchases(backup_state), backup_state)
         updated = self.change(state, "wishlist", item | {"title":"Bearbeitet"})
         self.assertEqual(updated["wishlist"]["w1"]["title"], "Bearbeitet")
         self.assertEqual(self.change(updated,"wishlist",{"id":"w1"},remove=True)["wishlist"], {})
+
+    def test_start_month_and_currency_are_persisted_without_repricing_history(self):
+        record = self.subscription | {"status":"active","started":"2026-10","currency":"USD"}
+        state = self.change({}, "subscriptions", record)
+        state = self.change(state, "subscriptions", {"id":"s1"}, month="2026-10",
+                            monthly={"decision":"keep","price":"11.10","paid":"2026-10-10","currency":"USD"})
+        state = self.change(state, "subscriptions", {"id":"s1","currency":"EUR"})
+        saved = state["subscriptions"]["s1"]
+        self.assertEqual(saved["started"], "2026-10")
+        self.assertEqual(saved["months"]["2026-10"]["currency"], "USD")
+        with self.assertRaises(ValueError):
+            self.change(state,"subscriptions",{"id":"s1","started":"2026-13"})
 
     def test_delivery_months_and_legacy_day_values(self):
         item = purchases.normalized_purchase(self.order | {"delivery_from":"2026-03", "delivery_to":"2026-03-31"}, "orders")

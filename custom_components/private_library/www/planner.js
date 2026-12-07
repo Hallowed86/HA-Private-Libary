@@ -1,5 +1,5 @@
-import {pagesPerDay, yearToDateAverage} from "./reading-summary.js?v=1.1.0";
-import {tr, ui as localizeHtml, markup, uiLocale} from "./i18n.js?v=1.1.0";
+import {pagesPerDay, yearToDateAverage} from "./reading-summary.js?v=1.2.0";
+import {tr, ui as localizeHtml, markup, uiLocale} from "./i18n.js?v=1.2.0";
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
 })[char]);
@@ -45,6 +45,7 @@ async function plannerDialog(library, title, draw, initial) {
     try {
       state = await library.request("POST","/planner",operation);
       saved();
+      if (["event","remove_event"].includes(operation.action)) void library.refreshPurchaseCards?.();
       if (root.isConnected) {
         render();
         feedback?.(tr("Erinnerungseinstellungen gespeichert."));
@@ -94,12 +95,14 @@ export function showTrackerDisplaySettings(library) {
 export function showReadingTracker(library, renderCover) {
   const ui = {source:"owned", adding:false, showFinished:false, loanNotice:"", expanded:new Map(), expandedByDefault:expandTrackerCards()};
   return plannerDialog(library,tr("Lesetracker"),(root,state,render,save)=>{
+    const wishlistIds = new Set(library.wishlistBooks().map(book => book.id));
     const sourceEntries = Object.values(state.entries).filter(entry=>
-      entry.source===ui.source && !(entry.source==="borrowed" && entry.returned_on));
+      entry.source===ui.source && !(entry.source==="borrowed" && entry.returned_on) &&
+      !(entry.source==="owned" && wishlistIds.has(entry.book_id)));
     const entries = sourceEntries.filter(entry=>isFinished(entry)===ui.showFinished)
       .sort((a,b)=>Number(isPinned(b))-Number(isPinned(a)));
     const owned = ui.source==="owned";
-    const books = [...(library.state?.books || [])].sort((a,b)=>a.title.localeCompare(b.title,"de"));
+    const books = library.inventoryBooks().sort((a,b)=>a.title.localeCompare(b.title,"de"));
     const booksById = new Map(books.map(book=>[book.id,book]));
     root.insertAdjacentHTML("beforeend",localizeHtml`
       <div class="planner-actions"><button data-source="owned" aria-pressed="${owned}">Eigener Bestand</button>
@@ -126,7 +129,7 @@ export function showReadingTracker(library, renderCover) {
         const finished = isFinished(entry);
         const ready = Boolean(entry.pages && (!audio || entry.duration));
         const displayedPosition = finished ? max : entry.position;
-        const percent = finished ? 100 : ready ? Math.floor(entry.position*100/max) : null;
+        const percent = finished ? 100 : ready ? Math.min(100, Math.floor(entry.position*100/max)) : null;
         const abandoned = Boolean(entry.abandoned);
         const star = isActive(entry);
         return localizeHtml`<article class="tracker-entry-shell${star?" has-favorite":""}">
@@ -148,7 +151,7 @@ export function showReadingTracker(library, renderCover) {
             <label data-duration ${audio?"":"hidden"}>Gesamtlaufzeit (h:mm:ss)<input name="duration" placeholder="10:00:00" ${audio?"required":""}></label>
             <button type="submit">Angaben speichern</button>
           </form>`}
-          ${finished||abandoned||!ready?"":localizeHtml`<form data-progress="${esc(entry.id)}" class="planner-fields">
+          ${finished||abandoned||!ready||entry.position>=max?"":localizeHtml`<form data-progress="${esc(entry.id)}" class="planner-fields">
             <label>${audio?tr("Wiedergabeposition (h:mm:ss)"):tr("Neue Seite")}
               <input name="position" ${audio?'placeholder="1:23:45"':`type="number" min="${entry.position+1}" max="${max}"`} required></label>
             <label>Datum<input name="date" type="date" value="${localDay(state.zone)}" required></label>
@@ -315,17 +318,21 @@ export async function renderTrackerStatistics(library, target) {
     const currentYear=Number(today.slice(0,4));
     const daily=pagesPerDay(entries);
     const average=yearToDateAverage([...daily].map(([date,pages]) => ({date,pages})), today);
-    const years=[...new Set([currentYear,...entries.flatMap(entry=>
-      Object.values(entry.log).map(log=>Number(log.date.slice(0,4))))])].sort((a,b)=>b-a);
-    target.innerHTML=localizeHtml`<h3>Lesetracker · Seiten pro Tag</h3>
+    const years=[...new Set(entries.flatMap(entry=>
+      Object.values(entry.log).map(log=>Number(log.date.slice(0,4)))))].sort((a,b)=>b-a);
+    const selectedYear=years.includes(currentYear) ? currentYear : years[0] ?? currentYear;
+    const yearControl=years.length > 1
+      ? localizeHtml`<label class="tracker-year">Jahr<select data-statistics-select name="tracker-year">
+          ${years.map(year=>option(String(year),year,String(selectedYear))).join("")}</select></label>`
+      : localizeHtml`<div class="tracker-year"><span>Jahr</span><strong>${selectedYear}</strong></div>`;
+    target.innerHTML=localizeHtml`<div data-statistics-section="tracker" ${library.statisticsSections?.tracker === false ? "hidden" : ""}><h3>Lesetracker · Seiten pro Tag</h3>
       <p class="reading-average"><strong>${average.average.toLocaleString(uiLocale(), {maximumFractionDigits:1})}</strong> Ø gelesene Seiten pro Tag (dieses Jahr)
-      <small>${average.pages.toLocaleString(uiLocale())} / ${average.elapsedDays.toLocaleString(uiLocale())} Kalendertage</small></p>
-      <div class="read-period"><label>Jahr<select name="tracker-year">
-      ${years.map(year=>option(String(year),year,String(currentYear))).join("")}</select></label>
-      <label>Monat<select name="tracker-month"><option value="">Alle Monate</option>
+      <small>${average.pages.toLocaleString(uiLocale())} / ${average.elapsedDays.toLocaleString(uiLocale())} Kalendertage</small></p></div>
+      <div class="read-period">${yearControl}
+      <label data-statistics-section="tracker" ${library.statisticsSections?.tracker === false ? "hidden" : ""}>Monat<select data-statistics-select name="tracker-month"><option value="">Alle Monate</option>
       ${Array.from({length:12},(_,i)=>option(String(i+1).padStart(2,"0"),
         new Date(2020,i,1).toLocaleDateString(uiLocale(),{month:"long"}))).join("")}</select></label>
-      <label>Tag<select name="tracker-day" disabled><option value="">Alle Tage</option></select></label></div>
+      <label data-statistics-section="tracker" ${library.statisticsSections?.tracker === false ? "hidden" : ""}>Tag<select data-statistics-select name="tracker-day" disabled><option value="">Alle Tage</option></select></label></div>
       <div class="tracker-period-result" aria-live="polite"></div>`;
     const yearField=target.querySelector('[name="tracker-year"]');
     const monthField=target.querySelector('[name="tracker-month"]');
@@ -333,7 +340,7 @@ export async function renderTrackerStatistics(library, target) {
     const result=target.querySelector(".tracker-period-result");
     const format=value=>value.toLocaleString(uiLocale());
     const render=()=>{
-      const year=Number(yearField.value);
+      const year=yearField ? Number(yearField.value) : selectedYear;
       const month=monthField.value;
       const selectedDay=dayField.value;
       const days=month?new Date(Date.UTC(year,Number(month),0)).getUTCDate():0;
@@ -345,7 +352,7 @@ export async function renderTrackerStatistics(library, target) {
       const pages=bars.reduce((sum,n)=>sum+n,0);
       const max=Math.max(1,...bars);
       const title=day?"Seiten am gewählten Tag":month?"Seiten je Tag":"Seiten je Monat";
-      result.innerHTML=localizeHtml`<div class="read-comparison"><strong>${format(pages)} Seiten</strong>
+      result.innerHTML=localizeHtml`<div data-statistics-section="tracker" ${library.statisticsSections?.tracker === false ? "hidden" : ""}><div class="read-comparison"><strong>${format(pages)} Seiten</strong>
         <span>${format(totals.owned.read+totals.borrowed.read)} gelesen · ${format(totals.owned.audio+totals.borrowed.audio)} gehört</span></div>
         <div class="read-bars tracker-bars" data-scale="${day?"day":month?"month":"year"}" style="--tracker-columns:${bars.length}" role="group" aria-label="${title}">
         ${bars.map((n,i)=>localizeHtml`<div class="read-bar" aria-label="${day||i+1}: ${format(n)} Seiten"><span>${format(n)}</span>
@@ -358,10 +365,11 @@ export async function renderTrackerStatistics(library, target) {
           return localizeHtml`<div><h4>${label}</h4>
             <p>${format(counts.read)} Seiten gelesen · ${format(counts.audio)} gehört</p>
             <p class="muted text-small">${group.length} Titel insgesamt · ${finished} abgeschlossen · ${abandoned} abgebrochen</p></div>`;
-        }).join("")}</div>
-        ${readingPixels(daily, year, today)}`;
+        }).join("")}</div></div>
+        <div data-statistics-section="pixels" ${library.statisticsSections?.pixels === false ? "hidden" : ""}>${readingPixels(daily, year, today)}</div>`;
     };
-    yearField.onchange=monthField.onchange=dayField.onchange=render;
+    if (yearField) yearField.onchange=render;
+    monthField.onchange=dayField.onchange=render;
     render();
   } catch {
     target.textContent=tr("Die Lesetracker-Statistik konnte nicht geladen werden.");
@@ -430,9 +438,18 @@ function loanCalendarItems(entries, day) {
       .map(([,kind,caption])=>({entry,kind,label:entry.title,caption})));
 }
 
-export function showBookCalendar(library) {
+export function showBookCalendar(library, selectedEventId) {
   const ui={month:null,date:null,event:null,settings:false};
+  let initial = selectedEventId;
   return plannerDialog(library,tr("Buchkalender"),(root,state,render,save)=>{
+    if (initial) {
+      const selected = state.events[initial];
+      if (selected) {
+        ui.event = selected;
+        ui.date = selected.date;
+      }
+      initial = null;
+    }
     ui.date ??= localDay(state.zone);
     ui.month ??= ui.date.slice(0,7);
     const events=Object.values(state.events);
@@ -495,6 +512,8 @@ export function showBookCalendar(library) {
         <label data-arrival-date>Ankunftsdatum<input name="arrived_on" type="date" value="${esc(event.arrived_on)}"></label>
         <p class="muted" data-reminders></p>
         <div class="planner-actions"><button type="submit" class="primary">Speichern</button><button type="button" data-cancel>Abbrechen</button>
+          ${state.events[event.id]?.kind === "box" && state.events[event.id].ordered
+            ? localizeHtml`<button type="button" data-open-purchase>Vorbestellung öffnen</button>` : ""}
           ${state.events[event.id]?markup('<button type="button" data-delete>Termin löschen</button>'):""}</div>
       </form>`:""}`);
     root.querySelectorAll("[data-shift]").forEach(button=>button.onclick=()=>{
@@ -545,6 +564,8 @@ export function showBookCalendar(library) {
       });
     };
     editor.querySelector("[data-cancel]").onclick=()=>{ui.event=null;render();};
+    const purchase=editor.querySelector("[data-open-purchase]");
+    if(purchase)purchase.onclick=()=>library.openCalendarPurchase(state.events[event.id]);
     const remove=editor.querySelector("[data-delete]");
     if(remove)remove.onclick=()=>{
       if(window.confirm(tr("Diesen Termin löschen?")))save({action:"remove_event",id:event.id},()=>{ui.event=null;});

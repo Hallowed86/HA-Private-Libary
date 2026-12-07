@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 
 from .backup import BACKUP_LIMIT, StagedRestoreView
 from .planner import PlannerView, is_german
-from .purchases import apply_purchase_change, iso_day, normalize_purchases, price
+from .purchases import apply_purchase_change, currency, iso_day, normalize_purchases, price
 
 DOMAIN = "private_library"
 ROOT = "/api/private_library"
@@ -37,6 +37,8 @@ def valid_book_purchase(book):
     try:
         price(book.get("purchase_price", ""))
         price(book.get("sale_price", ""))
+        currency(book, "purchase_currency")
+        currency(book, "sale_currency")
         for key in ("purchase_date", "disposition_date"):
             if book.get(key):
                 iso_day(book[key])
@@ -63,16 +65,24 @@ def valid_book(book):
     )
 
 
-def normalize_reading_status(book):
-    """Normalize missing and retired reading statuses, preserving valid values."""
+def inventory_book_count(books):
+    return sum(book.get("status") != "Wunschliste" and book.get("disposition") not in ("sold", "gifted")
+               for book in books)
+
+
+def normalize_book(book):
+    """Normalize legacy status and clear the location of books that left the collection."""
     if str(book.get("status") or "").strip().casefold() in ("", "sub", "-", "–", "—"):
-        return {**book, "status": "Ungelesen"}
+        book = {**book, "status": "Ungelesen"}
+    location_fields = ("room", "bookcase", "shelf")
+    if book.get("disposition") in ("sold", "gifted") and any(book.get(key) for key in location_fields):
+        book = {**book, **dict.fromkeys(location_fields, "")}
     return book
 
 
-def normalize_reading_statuses(books):
+def normalize_books(books):
     """Return normalized books and whether any persisted record changed."""
-    cleaned = [normalize_reading_status(book) for book in books]
+    cleaned = [normalize_book(book) for book in books]
     return cleaned, any(a is not b for a, b in zip(books, cleaned))
 
 
@@ -110,15 +120,16 @@ async def async_setup_library(hass):
     """Register the shared inventory and the sidebar panel."""
     store = Store(hass, 1, DOMAIN, private=True)
     state = await store.async_load() or {"revision": 0, "books": [], "ignored": []}
-    # One-time, idempotent migration of the retired reading status.
+    # Idempotently clean up legacy reading statuses and former locations.
     # Keep IDs, covers, timestamps, duplicate links and all other fields intact.
-    normalized_books, migrated = normalize_reading_statuses(state["books"])
+    normalized_books, migrated = normalize_books(state["books"])
     if migrated:
         state = {**state, "revision": state["revision"] + 1, "books": normalized_books}
         await store.async_save(state)
     inventory = InventoryView(hass, store, state)
     hass.http.register_view(inventory)
     hass.http.register_view(InventoryPatchView(inventory))
+    hass.http.register_view(PurchaseSummaryView(inventory))
     hass.http.register_view(StagedRestoreView(inventory))
     inventory.planner = await PlannerView.setup(hass, inventory)
     source_store = Store(hass, 1, DOMAIN + "_sources", private=True)
@@ -141,13 +152,13 @@ async def async_setup_library(hass):
         frontend_url_path="private-library",
         sidebar_title="Bibliothek" if is_german(hass) else "Library",
         sidebar_icon="mdi:bookshelf",
-        module_url=f"{ROOT}/assets/panel.js?v=1.1.0",
+        module_url=f"{ROOT}/assets/panel.js?v=1.2.0",
         require_admin=False,
         config={},
         config_panel_domain=DOMAIN,
     )
     hass.states.async_set(
-        "sensor.private_library_books", len(state["books"]),
+        "sensor.private_library_books", inventory_book_count(state["books"]),
         {"friendly_name": "Bibliothek – Bücher", "icon": "mdi:bookshelf"},
     )
     hass.data[DOMAIN] = inventory
@@ -207,8 +218,8 @@ class InventoryView(HomeAssistantView):
                 raise ValueError
         except (AttributeError, KeyError, TypeError, ValueError):
             return self.json({"message": "Ungültige Bibliotheksdaten."}, 400)
-        # Older JSON backups may still contain SuB; never restore that retired value.
-        books, _ = normalize_reading_statuses(books)
+        # Clean up legacy reading statuses and former locations after restoration.
+        books, _ = normalize_books(books)
         async with self.lock:
             if payload.get("revision") != self.state["revision"]:
                 return self.json({"message": "Der Bestand wurde auf einem anderen Gerät geändert. Bitte aktualisieren und erneut speichern."}, 409)
@@ -219,11 +230,29 @@ class InventoryView(HomeAssistantView):
             await self.store.async_save(next_state)
             self.state = next_state
         self.hass.states.async_set(
-            "sensor.private_library_books", len(books),
+            "sensor.private_library_books", inventory_book_count(books),
             {"friendly_name": "Bibliothek – Bücher", "icon": "mdi:bookshelf"},
         )
         await self.sync_planner()
         return self.json({"revision": next_state["revision"]})
+
+
+class PurchaseSummaryView(HomeAssistantView):
+    """Power the purchase cards without transferring the full book collection."""
+    url = ROOT + "/purchases"
+    name = "api:private_library:purchases"
+    requires_auth = True
+
+    def __init__(self, inventory):
+        self.inventory = inventory
+
+    async def get(self, request):
+        planner = self.inventory.planner
+        events = planner.state["events"] if planner else {}
+        return self.json({
+            "purchases": self.inventory.state.get("purchases", {}),
+            "events": [event for event in events.values() if event["kind"] == "box" and event["ordered"]],
+        })
 
 
 class InventoryPatchView(HomeAssistantView):
@@ -262,7 +291,7 @@ class InventoryPatchView(HomeAssistantView):
                 return self.json({"message": "Die Bibliothek wurde zwischenzeitlich geändert. Bitte aktualisieren."}, 409)
             books = {book["id"]: book for book in inventory.state["books"]}
             for book in updated:
-                book = normalize_reading_status(book)
+                book = normalize_book(book)
                 prior = books.get(book["id"])
                 # Patch submissions contain only modified/new books. Stamp on
                 # the server even if a client omitted the legacy touch_ids flag.
@@ -295,7 +324,7 @@ class InventoryPatchView(HomeAssistantView):
             await inventory.store.async_save(next_state)
             inventory.state = next_state
         inventory.hass.states.async_set(
-            "sensor.private_library_books",len(books),
+            "sensor.private_library_books", inventory_book_count(books.values()),
             {"friendly_name": "Bibliothek – Bücher", "icon": "mdi:bookshelf"},
         )
         if updated or deleted:

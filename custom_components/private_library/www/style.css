@@ -1307,11 +1307,6 @@ dialog#dialog[data-kind="compact"]{width:min(var(--dialog-small),calc(100vw - va
   box-shadow:0 16px 30px var(--library-motion-glow);
   border-color:var(--user-accent,#35cad5);
 }
-:host([data-motion]:not([data-motion="off"])) .book-tile:hover .book-cover,
-:host([data-motion]:not([data-motion="off"])) .book-cover:focus-visible{
-  transform:perspective(700px) rotateY(calc(-9deg * var(--library-motion-offset))) rotateZ(calc(-1deg * var(--library-motion-offset)));
-  box-shadow:10px 12px 23px #0005;
-}
 :host([data-motion]:not([data-motion="off"])) .book-tile:hover{transform:translateY(calc(-3px * var(--library-motion-offset)))}
 
 /* Navigation: NEVER move or resize the buttons or their parent on hover/click. */
@@ -1386,7 +1381,7 @@ dialog#dialog[data-kind="compact"]{width:min(var(--dialog-small),calc(100vw - va
 }
 /* Secondary actions take the softer accent surface rather than an unreadable
    solid turquoise background. Danger action remains semantically red. */
-:host button:not(.primary):not(.danger):not(.add-button):not(.add-mobile):not(.stat-hit):not(.library-bottom-nav button):is(:hover,:focus-visible):not(:disabled),
+:host button:not(.primary):not(.danger):not(.add-button):not(.add-mobile):not(.stat-hit):not(.library-bottom-nav button):not(.book-cover,.book-title):is(:hover,:focus-visible):not(:disabled),
 :host dialog#dialog button:not(.primary):not(.danger):is(:hover,:focus-visible):not(:disabled){
   background:var(--user-accent-soft,rgba(53,202,213,.15))!important;
   color:var(--user-accent-text,var(--ink))!important;
@@ -1423,7 +1418,6 @@ main.library-shell{width:100%;max-width:none;min-width:0;margin:0 auto;padding-i
 @media(min-width:651px){.hero,:host(:not([data-dark])) .hero{background-size:100% 100%;background-position:center center;min-height:175px}}
 /* Cover hover must never move, turn, scale or be clipped by the card. */
 :host .book-tile:hover,:host .book-tile:focus-within,:host .book-tile:hover .book-cover,:host .book-cover:focus-visible{transform:none!important;translate:none!important;scale:1!important}
-:host .book-tile:hover .book-cover,:host .book-cover:focus-visible{box-shadow:inset 0 0 0 2px var(--user-accent,#35cad5),0 0 0 1px var(--user-accent,#35cad5)!important;filter:none}
 :host .growth-open{display:inline-flex;align-items:center;gap:6px;padding:10px 14px;border:1px solid var(--user-accent,#35cad5);border-radius:11px;background:var(--card);color:var(--ink);font-weight:700;white-space:nowrap}
 :host .growth-open:is(:hover,:focus-visible){transform:none!important;box-shadow:inset 0 0 0 1px var(--user-accent),0 0 14px var(--user-accent-soft)!important}
 :host dialog#dialog[data-kind="growing-library"]{--dialog-width:980px;width:min(980px,calc(100vw - 20px))}
@@ -2016,7 +2010,10 @@ dialog#camera .crop-magnifier canvas{display:block;width:100%;height:100%}
 }
 /* Entire book tile is a reachable click/touch target, not just cover/title. */
 :host .book-tile{cursor:pointer}
-:host .book-tile:focus-visible{outline:2px solid var(--user-accent,#13a7bf);outline-offset:2px}
+:host .book-tile:focus{outline:none}
+:host .book-tile[data-pointer-focus] :is(.book-cover,.book-title):focus{outline:none}
+:host .book-tile:focus-visible:not([data-pointer-focus]) .book-cover,
+:host .book-tile:not([data-pointer-focus]) :is(.book-cover,.book-title):focus-visible{outline:2px solid var(--user-accent-text,var(--ink));outline-offset:2px}
 :host .book-tile button{touch-action:manipulation}
 /* Editing: tap on a complete stat card to toggle, long-press to drag. */
 :host .stats.stats-is-editing .stat{cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -2167,6 +2164,8 @@ dialog#camera .crop-magnifier canvas{display:block;width:100%;height:100%}
 .planner-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .planner-statistics{margin-top:16px}
 .planner-statistics h4{margin:0}
+.planner-statistics .tracker-year{display:grid;align-content:start;gap:5px;width:min(100%,8rem);min-width:0;color:var(--muted)}
+.planner-statistics .tracker-year strong{display:flex;align-items:center;min-height:44px;color:var(--ink)}
 :host .library-bottom-nav .planner-nav-label{height:auto;display:inline;font-size:inherit;line-height:1.2;overflow-wrap:anywhere}
 @media(max-width:600px){
   :host .library-bottom-nav{gap:2px}
@@ -2207,6 +2206,9 @@ dialog#dialog .library-planner label.planner-check{flex-direction:row;align-item
   .analytics-panel{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .analytics-panel>.analytics-heading,.analytics-panel>.analytics-kpis{grid-column:1/-1}
   .analytics-panel>.analytics-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .analytics-panel>:is([data-statistics-section="collections"],[data-statistics-section="reading"]){min-width:0;align-self:stretch}
+  .analytics-panel:has(>[data-statistics-section="collections"][hidden])>[data-statistics-section="reading"],
+  .analytics-panel:has(>[data-statistics-section="reading"][hidden])>[data-statistics-section="collections"]{grid-column:1/-1}
   .analytics-kpi{padding-inline:13px;gap:10px}
   .analytics-kpi-icon{width:44px;height:44px;font-size:23px}
   .analytics-collection-body{grid-template-columns:minmax(108px,1fr) minmax(0,1.35fr);gap:14px}
@@ -2346,8 +2348,6 @@ dialog#dialog .reminder-settings label.reminder-device{display:flex;flex-directi
 
 .purchase-form .purchase-used{grid-column:1/-1;margin-block:0}
 dialog#dialog .editor-shelf-images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
-dialog#dialog .editor-shelf-images>section{min-width:0;border-top:1px solid var(--line);padding-top:12px}
-dialog#dialog .editor-shelf-images h4{margin:0 0 10px}
 dialog#dialog .editor-shelf-image-body{display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;margin-bottom:10px}
 dialog#dialog .editor-shelf-preview{height:138px;overflow:hidden;border-radius:6px}
 dialog#dialog .editor-shelf-preview .shelf-face{display:flex}
@@ -2370,12 +2370,13 @@ dialog#dialog .editor-shelf-preview span{font-size:11px}
 .stats .stat[data-stat-name="Buch-Abos"]{--stat-scene:url("illustrations/dashboard-subscriptions.webp");--stat-tint:219,240,229}
 .stats .stat[data-stat-name="Vorbestellungen"]{--stat-scene:url("illustrations/dashboard-preorders.webp");--stat-tint:252,231,209}
 .stats .stat[data-stat-name="Wartelisten"]{--stat-scene:url("illustrations/dashboard-waitlists.webp");--stat-tint:234,232,254}
-:host .stats .stat:is([data-stat-name="Buch-Abos"],[data-stat-name="Vorbestellungen"],[data-stat-name="Wartelisten"]){
+.stats .stat[data-stat-name="Wunschliste"]{--stat-scene:url("illustrations/dashboard-wishlist.webp");--stat-tint:240,223,246}
+:host .stats .stat:is([data-stat-name="Buch-Abos"],[data-stat-name="Vorbestellungen"],[data-stat-name="Wartelisten"],[data-stat-name="Wunschliste"]){
   background-image:linear-gradient(95deg,#071d2be8,#10262e4d),var(--stat-scene)!important;
   background-position:center,right center;
   background-size:cover;
 }
-:host(:not([data-dark])) .stats .stat:is([data-stat-name="Buch-Abos"],[data-stat-name="Vorbestellungen"],[data-stat-name="Wartelisten"]){
+:host(:not([data-dark])) .stats .stat:is([data-stat-name="Buch-Abos"],[data-stat-name="Vorbestellungen"],[data-stat-name="Wartelisten"],[data-stat-name="Wunschliste"]){
   background-image:linear-gradient(95deg,rgba(var(--stat-tint),.95),rgba(var(--stat-tint),.43)),var(--stat-scene)!important;
 }
 
@@ -2409,3 +2410,53 @@ dialog#dialog .editor-shelf-preview span{font-size:11px}
 .reading-pixels-legend i{width:12px;height:12px;border-radius:2px}
 .planner-marker[data-kind="arrived"]::before{content:"✓";color:var(--accent)}
 dialog#dialog .detail-disposition-actions{flex-wrap:wrap}
+
+:host dialog#dialog :is(input[type="date"],input[type="month"],input[type="time"],input[type="datetime-local"]) {
+  display:flex;
+  align-items:center;
+  inline-size:100%;
+  min-inline-size:0;
+  max-inline-size:100%;
+  box-sizing:border-box;
+  min-height:44px;
+  height:44px;
+  padding-block:0;
+  text-align:start;
+  font:inherit;
+  -webkit-appearance:none;
+  appearance:none;
+}
+:host dialog#dialog :is(input[type="date"],input[type="month"],input[type="time"],input[type="datetime-local"])::-webkit-date-and-time-value {
+  margin:0;
+  min-width:0;
+  text-align:start;
+}
+:host dialog#dialog :is(input[type="date"],input[type="month"],input[type="time"],input[type="datetime-local"])::-webkit-datetime-edit {
+  min-width:0;
+  padding-inline:0;
+}
+.purchase-form select[data-native-select],.purchase-toolbar select[data-native-select]{padding-inline-end:34px}
+dialog#dialog .editor-shelf-images>details{min-width:0;border-top:1px solid var(--line);padding-top:12px}
+dialog#dialog .editor-shelf-images summary{font-weight:700;cursor:pointer;padding:8px 0}
+dialog#dialog .editor-shelf-images details[open] summary{margin-bottom:8px}
+.book-purchase-source{display:block;color:var(--muted);overflow-wrap:anywhere}
+.purchase-linked-books{display:grid;gap:8px;padding:0;list-style:none}
+.purchase-linked-books li{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;gap:10px}
+.purchase-linked-books small{display:block}
+.statistics-section-settings,.analytics-panel .statistics-period{grid-column:1/-1}
+.statistics-section-settings summary{font-weight:700;cursor:pointer;padding-block:6px}
+.statistics-section-settings .settings-checkbox-grid{margin-top:8px}
+.purchase-section select[name="statisticsCurrency"]{width:auto;min-width:128px;margin-bottom:6px}
+
+.subscription-start{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px;min-width:0;margin:0;padding:0;border:0}
+.subscription-start legend{padding:0;margin-bottom:5px}
+.subscription-start + label{align-self:end}
+[data-month-books]{margin-top:16px}
+
+.library-loading{padding:18px 20px;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+
+@media (pointer:fine){
+  :host select[data-statistics-select]:focus:not(:focus-visible){outline:none}
+  :host select[data-statistics-select]:focus-visible,
+  :host .library-select-menu button:focus-visible{outline:2px solid var(--user-accent-text,var(--ink));outline-offset:1px}
+}

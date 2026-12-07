@@ -1,5 +1,18 @@
 # Änderungsverlauf / Changelog
 
+## v1.2.0
+
+- Wunschliste mit eigener Illustration und optionaler ISBN und ASIN. Der Lesestatus „Wunschliste“ speichert vollständige Buchkarten in der Wunschliste und zählt sie beim Bibliotheksbestand nicht mit. Buch-Abos, Vorbestellungen, Wartelisten und Wunschliste öffnen ohne erneutes Laden des Buchbestands.
+- Datums-, Monats- und Zeitfelder in Dialogen sind bündig. Der Desktop-Statusfilter für Vorbestellungen nutzt das native Auswahlmenü des Browsers.
+- Buch-Abos haben eine Auswahl für den Startmonat und das Startjahr sowie einen monatlichen, zweimonatlichen oder quartalsweisen Rhythmus. Bestehende Kaufzuordnungen erscheinen in Buchdetails und im jeweiligen Abo-Monat mit Cover, Titel und Autor:in.
+- Im Kalender bestellte SE Pre-Orders erscheinen in der Vorbestellungsübersicht und zählen, solange sie offen sind. Ein eindeutiger Titelabgleich vermeidet Doppelzählungen. Vorbestellungen und Kalendertermine lassen sich gegenseitig öffnen. Bei Bedarf lädt die Übersicht die Bestellungen direkt aus dem Buchkalender.
+- Buchrücken und Farbschnitt sind im Buchformular eingeklappt. Eine korrigierte Seitenzahl aktualisiert den Lesetracker auch bei älteren, abweichenden Tracker-Einträgen. Der bisherige Lesefortschritt bleibt erhalten.
+- Statistikbereiche lassen sich einzeln ein- und ausblenden. Buchkäufe, Vorbestellungen, Abos und Verkaufserlöse unterstützen EUR und USD. Die Ausgabenstatistik trennt beide Währungen. Das Jahresmenü zeigt Jahre mit erfassten Daten. Auf dem Desktop stehen Sammlung und Leseverlauf nebeneinander.
+- Beim Öffnen erscheint „Lade Sammlung …“. Die Cover behalten nach Mausklick und Abbrechen ihren normalen Rand. Bei Tastaturbedienung bleibt der Fokus sichtbar.
+- Die Statistik zeigt nur die Zeitraumfilter, die für sichtbare Bereiche gelten. Desktop-Auswahlmenüs folgen dem Design der Integration. Wenn bei „Lesen in Pixeln“ nur ein Jahr vorliegt, steht die Jahreszahl direkt über der Auswertung.
+- Beim Anpassen der Dashboard-Kacheln bleibt die Buchgalerie stehen.
+- Verkaufte und verschenkte Bücher verlassen den Bestandszähler. Zimmer, Regal und Fach werden geleert. Der Filter „Verkauft oder verschenkt“ öffnet weiterhin die Einträge, und Verkaufserlöse bleiben in der Ausgabenstatistik.
+
 ## v1.1.0
 
 - Buch-Abos mit Skip-Regeln, Verbrauchsanzeige und monatlichen Entscheidungen. Wartelisten mit Eintragungsdatum und erwartetem Einladungsmonat.

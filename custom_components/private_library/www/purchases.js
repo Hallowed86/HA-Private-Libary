@@ -1,8 +1,9 @@
-import {tr, ui, uiLocale} from "./i18n.js?v=1.1.0";
+import {tr, ui, uiLocale} from "./i18n.js?v=1.2.0";
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[char]);
-const currency = cents => new Intl.NumberFormat(uiLocale(), {style:"currency", currency:"EUR"}).format(cents / 100);
+const currency = (cents, code = "EUR") => new Intl.NumberFormat(uiLocale(), {style:"currency", currency:code}).format(cents / 100);
+const currencies = {EUR:"EUR (€)", USD:"USD ($)"};
 const dateLabel = value => value ? new Date(value).toLocaleDateString(uiLocale(), {timeZone:"UTC"}) : "–";
 const monthKey = (year, month) => `${year}-${String(month).padStart(2, "0")}`;
 const monthLabel = month => new Date(month + "-01").toLocaleDateString(uiLocale(),
@@ -13,6 +14,7 @@ const orderStatus = {
   delivered:"Geliefert", cancelled:"Storniert"
 };
 const subscriptionStatus = {active:"Aktive Abos", waiting:"Wartelisten", cancelled:"Gekündigte Abos"};
+const subscriptionIntervals = {monthly:"Monatlich", bimonthly:"Alle 2 Monate", quarterly:"Quartalsweise"};
 const decisions = {skip:"Skip", keep:"Behalten", sold:"Verkauft"};
 const orderDates = {ordered:"Bestelldatum", early_access:"Early Access"};
 const deliveryDates = {delivery_from:"Voraussichtliche Lieferung ab", delivery_to:"Voraussichtliche Lieferung bis"};
@@ -23,7 +25,7 @@ const monthAttributes = 'min="0001-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1
 const deliveryLabel = value => value ? monthLabel(value.slice(0, 7)) : "–";
 
 function options(labels, selected) {
-  return Object.entries(labels).map(([key, label]) =>
+  return Object.entries(labels).sort(([a], [b]) => Number(Boolean(a)) - Number(Boolean(b))).map(([key, label]) =>
     `<option value="${escape(key)}" ${selected === key ? "selected" : ""}>${escape(tr(label))}</option>`).join("");
 }
 
@@ -32,15 +34,34 @@ function input(name, label, value, type = "text", attributes = "") {
 }
 
 function select(name, label, labels, selected) {
-  return `<label>${escape(tr(label))}<select name="${name}">${options(labels, selected)}</select></label>`;
+  return `<label>${escape(tr(label))}<select name="${name}" data-native-select>${options(labels, selected)}</select></label>`;
+}
+
+function subscriptionStart(value, currentYear) {
+  const [year = "", month = ""] = (value || "").split("-");
+  const months = {"":"–"};
+  const formatter = new Intl.DateTimeFormat(uiLocale(), {month:"long", timeZone:"UTC"});
+  for (let index = 0; index < 12; index++) {
+    months[String(index + 1).padStart(2, "0")] = formatter.format(Date.UTC(2000, index, 1));
+  }
+  const years = {"":"–"};
+  for (let yearOption = currentYear - 30; yearOption <= currentYear + 10; yearOption++) {
+    years[String(yearOption)] = String(yearOption);
+  }
+  if (year) years[year] = year;
+  return ui`<fieldset class="subscription-start"><legend>Abo-Beginn</legend>
+    ${select("startedMonth", "Monat", months, month)}
+    ${select("startedYear", "Jahr", years, year)}
+  </fieldset>`;
 }
 
 function textarea(name, label, value) {
   return `<label>${escape(tr(label))}<textarea name="${name}" maxlength="4000">${escape(value)}</textarea></label>`;
 }
 
-function priceInput(value) {
-  return input("price", "Kosten (EUR)", value, "number", 'min="0" max="9999999.99" step="0.01"');
+function priceInput(value, code, label = "Kosten") {
+  return input("price", label, value, "number", 'min="0" max="9999999.99" step="0.01"') +
+    select("currency", "Währung", currencies, code || "EUR");
 }
 
 function detail(label, value) {
@@ -53,34 +74,81 @@ function cents(value) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-export const formatPurchasePrice = value => currency(cents(value));
+export const formatPurchasePrice = (value, code) => currency(cents(value), code || "EUR");
 
-export function purchasingTotals(books, purchases, year) {
+export function purchasingTotals(books, purchases, year, code = "EUR") {
   const months = Array.from({length:12}, () => ({books:0, orders:0, subscriptions:0, revenue:0, skip:0, keep:0, sold:0}));
   const index = value => {
     const match = /^(\d{4})-(0[1-9]|1[0-2])-\d{2}$/.exec(value || "");
     return match && Number(match[1]) === Number(year) ? Number(match[2]) - 1 : -1;
   };
-  const add = (kind, date, amount) => {
+  const add = (kind, date, amount, recordedCurrency) => {
     const month = index(date);
-    if (month >= 0) months[month][kind] += cents(amount);
+    if (month >= 0 && (recordedCurrency || "EUR") === code) months[month][kind] += cents(amount);
   };
   for (const book of books) {
-    if (!book.purchase_source) add("books", book.purchase_date, book.purchase_price);
-    if (book.disposition === "sold") add("revenue", book.disposition_date, book.sale_price);
+    if (!book.purchase_source) add("books", book.purchase_date, book.purchase_price, book.purchase_currency);
+    if (book.disposition === "sold") add("revenue", book.disposition_date, book.sale_price, book.sale_currency);
   }
   for (const order of Object.values(purchases?.orders || {})) {
-    if (order.status !== "cancelled") add("orders", order.ordered, order.price);
+    if (order.status !== "cancelled") add("orders", order.ordered, order.price, order.currency);
   }
   for (const subscription of Object.values(purchases?.subscriptions || {})) {
     if (subscription.status === "waiting") continue;
     for (const [month, payment] of Object.entries(subscription.months)) {
       const decisionMonth = index(month + "-01");
       if (decisionMonth >= 0) months[decisionMonth][payment.decision]++;
-      if (payment.decision !== "skip") add("subscriptions", payment.paid, payment.price);
+      if (payment.decision !== "skip") add("subscriptions", payment.paid, payment.price, payment.currency);
     }
   }
   return months;
+}
+
+export function ordersWithCalendar(orders = {}, events = []) {
+  const titleKey = title => title.trim().normalize("NFKC").replace(/\s+/g," ").toLowerCase();
+  const byTitle = records => {
+    const index = new Map();
+    for (const record of records) {
+      const key = titleKey(record.title);
+      index.set(key, [...(index.get(key) || []), record]);
+    }
+    return index;
+  };
+  const existing = Object.values(orders);
+  const native = byTitle(existing);
+  const calendarEvents = events.filter(event => event.kind === "box" && event.ordered);
+  const calendar = byTitle(calendarEvents);
+  const result = {...orders};
+  for (const event of calendarEvents) {
+    const title = titleKey(event.title);
+    const matches = native.get(title);
+    if (matches?.length === 1 && calendar.get(title).length === 1) {
+      const order = matches[0];
+      result[order.id] = {...order, calendarEventId:event.id, arrivedOn:event.arrived_on,
+        delivery_from:order.delivery_from || event.delivery_start, delivery_to:order.delivery_to || event.delivery_end,
+        status:event.arrived_on && order.status !== "cancelled" ? "delivered" : order.status};
+      continue;
+    }
+    const id = "calendar:" + event.id;
+    result[id] = {id, title:event.title, status:event.arrived_on ? "delivered" : "ordered",
+      price:"", notes:"", history:[], delivery_from:event.delivery_start, delivery_to:event.delivery_end,
+      calendarEventId:event.id, calendarDate:event.date, arrivedOn:event.arrived_on, calendarOnly:true};
+  }
+  return result;
+}
+
+export function purchaseSourceLabel(purchases, source) {
+  const [kind, id, month] = (source || "").split(":");
+  if (kind === "order") {
+    const order = purchases?.orders?.[source.slice(6)] || (source.startsWith("order:calendar:") &&
+      Object.values(purchases?.orders || {}).find(item => item.calendarEventId === source.slice(15)));
+    if (order) return tr("Vorbestellung") + " · " + order.title;
+  }
+  const subscription = purchases?.subscriptions?.[id];
+  if (kind === "subscription" && subscription && /^\d{4}-\d{2}$/.test(month || "")) {
+    return subscription.title + " · " + monthLabel(month);
+  }
+  return source ? tr("Gespeicherte Kaufverknüpfung") : "";
 }
 
 export function purchaseSources(purchases, selected) {
@@ -98,22 +166,42 @@ export function purchaseSources(purchases, selected) {
       }
     }
   }
-  if (selected && !Object.hasOwn(labels, selected)) labels[selected] = tr("Gespeicherte Kaufverknüpfung");
+  if (selected && !Object.hasOwn(labels, selected)) labels[selected] = purchaseSourceLabel(purchases, selected);
   return options(labels, selected);
 }
 
-export function purchaseStatistics(books, purchases, year) {
+export function purchaseStatisticDates(books, purchases) {
+  const dates = [];
+  for (const book of books) {
+    if (!book.purchase_source && cents(book.purchase_price)) dates.push(book.purchase_date);
+    if (book.disposition === "sold" && cents(book.sale_price)) dates.push(book.disposition_date);
+  }
+  for (const order of Object.values(purchases?.orders || {})) {
+    if (order.status !== "cancelled" && cents(order.price)) dates.push(order.ordered);
+  }
+  for (const subscription of Object.values(purchases?.subscriptions || {})) {
+    if (subscription.status === "waiting") continue;
+    for (const [month, payment] of Object.entries(subscription.months)) {
+      dates.push(month + "-01");
+      if (payment.decision !== "skip" && cents(payment.price)) dates.push(payment.paid);
+    }
+  }
+  return dates;
+}
+
+export function purchaseStatistics(books, purchases, year, code = "EUR") {
   const labels = {books:"Einzelkäufe", orders:"Vorbestellungen", subscriptions:"Buch-Abos",
     revenue:"Verkaufserlöse", ...decisions};
   const keys = Object.keys(labels);
-  const rows = purchasingTotals(books, purchases, year);
+  const rows = purchasingTotals(books, purchases, year, code);
   const sums = Object.fromEntries(keys.map(key => [key, rows.reduce((sum, row) => sum + row[key], 0)]));
-  const formatted = row => keys.map((key, i) => `<td>${i < 4 ? currency(row[key]) : row[key]}</td>`).join("");
+  const formatted = row => keys.map((key, i) => `<td>${i < 4 ? currency(row[key], code) : row[key]}</td>`).join("");
   const money = row => {
     const gross = row.books + row.orders + row.subscriptions;
-    return `<td>${currency(gross)}</td><td>${currency(gross - row.revenue)}</td>`;
+    return `<td>${currency(gross, code)}</td><td>${currency(gross - row.revenue, code)}</td>`;
   };
   return ui`<section class="analytics-section purchase-section"><h3>Buchausgaben und Abo-Entscheidungen</h3>
+    ${select("statisticsCurrency", "Währung", currencies, code)}
     <p class="muted">Einzelkäufe zählen nach Kaufdatum, Vorbestellungen nach Bestelldatum und Abos nach Zahlungsdatum. Verkaufserlöse mindern die Nettoausgaben im Verkaufsmonat.</p>
     <div class="purchase-table" tabindex="0" role="region" aria-label="Monats- und Jahresübersicht"><table>
     <thead><tr><th scope="col">Monat</th>${Object.values(labels).map(label => `<th scope="col">${escape(tr(label))}</th>`).join("")}
@@ -157,11 +245,11 @@ export function usedSkips(months, month) {
   return {annual, consecutive};
 }
 
-export function showPurchases(library, kind, initialGroup) {
+export function showPurchases(library, kind, initialGroup, calendarEventId) {
   const orders = kind === "orders";
   const statuses = orders ? orderStatus : subscriptionStatus;
   const title = orders ? "Vorbestellungen" : initialGroup === "waiting" ? "Wartelisten" : "Buch-Abos";
-  const records = () => Object.values(library.state?.purchases?.[kind] || {});
+  const records = () => Object.values(library.purchaseData()[kind] || {});
   const now = new Date();
   const currentMonth = monthKey(now.getFullYear(), now.getMonth() + 1);
   let group = initialGroup || (orders ? "all" : "active");
@@ -181,9 +269,9 @@ export function showPurchases(library, kind, initialGroup) {
     await library.savePurchase({kind, ...change});
   };
   const backButton = () => ui`<button type="button" data-purchase-back>Zur Übersicht</button>`;
-  const wireBack = dialog => {dialog.querySelector("[data-purchase-back]").onclick = overview;};
+  const wireBack = dialog => {dialog.querySelector("[data-purchase-back]").onclick = () => overview();};
 
-  function overview() {
+  function overview(calendarFailed = false) {
     const entries = records().filter(record => group === "all" || record.status === group)
       .sort((a, b) => orders ? (b.ordered || "").localeCompare(a.ordered || "") || a.title.localeCompare(b.title) :
         a.title.localeCompare(b.title));
@@ -191,46 +279,56 @@ export function showPurchases(library, kind, initialGroup) {
     const dialog = open(ui`<div class="purchase-toolbar">
       ${select("group", "Status", filters, group)}
       <button type="button" class="primary" data-purchase-add>${escape(tr(orders ? "Vorbestellung hinzufügen" : group === "waiting" ? "Wartelistenplatz hinzufügen" : "Abo hinzufügen"))}</button>
-      </div><div class="purchase-list">${entries.map((record, i) => ui`<button type="button" data-purchase-index="${i}">
+      </div>${calendarFailed ? ui`<p role="status">Kalender-Vorbestellungen konnten nicht geladen werden.</p>` : ""}<div class="purchase-list">${entries.map((record, i) => ui`<button type="button" data-purchase-index="${i}">
         <strong>${escape(record.title)}</strong><small>${escape(tr(statuses[record.status]))}
         ${orders && record.delivery_from ? " · " + deliveryLabel(record.delivery_from) : ""}
         ${record.status === "waiting" && record.expected_invitation ? " · " + deliveryLabel(record.expected_invitation) : ""}
-        ${record.status !== "waiting" && record.price ? " · " + currency(cents(record.price)) : ""}</small>
+        ${record.status !== "waiting" && record.price ? " · " + formatPurchasePrice(record.price, record.currency) : ""}</small>
       </button>`).join("") || ui`<p class="muted">Keine Einträge in dieser Auswahl.</p>`}</div>`);
-    dialog.querySelector("[name=group]").onchange = e => {group = e.target.value; overview();};
+    dialog.querySelector("[name=group]").onchange = e => {group = e.target.value; overview(calendarFailed);};
     dialog.querySelector("[data-purchase-add]").onclick = () => editor({status:group === "all" ? "ordered" : group});
     dialog.querySelectorAll("[data-purchase-index]").forEach(button => {
       button.onclick = () => details(entries[Number(button.dataset.purchaseIndex)]);
     });
   }
 
+  const subscriptionPriceLabel = record => record.interval && record.interval !== "monthly"
+    ? "Richtpreis pro Ausgabe" : "Monatlicher Richtpreis";
+
   function details(record) {
     const waiting = !orders && record.status === "waiting";
     const orderDetails = () => ui`<dl class="purchase-details">${Object.entries(orderDates).map(([key, label]) =>
-      detail(label, dateLabel(record[key]))).join("")}${Object.entries(deliveryDates).map(([key, label]) =>
-      detail(label, deliveryLabel(record[key]))).join("")}${detail("Probleme", record.issues)}</dl>
-      <h3>Statusverlauf</h3><ol class="purchase-history">${[...record.history].reverse().map(entry =>
-        `<li><time datetime="${escape(entry.at)}">${escape(new Date(entry.at).toLocaleString(uiLocale()))}</time> · ${escape(tr(statuses[entry.status]))}</li>`).join("")}</ol>`;
+      detail(label, dateLabel(record[key]))).filter((_,index)=>!record.calendarOnly || index!==0).join("")}
+      ${record.calendarOnly && record.calendarDate ? detail("Vorbestellungstermin",dateLabel(record.calendarDate)) : ""}${Object.entries(deliveryDates).map(([key, label]) =>
+      detail(label, deliveryLabel(record[key]))).join("")}${record.arrivedOn ? detail("Ankunftsdatum", dateLabel(record.arrivedOn)) : ""}${record.calendarOnly ? "" : detail("Probleme", record.issues)}</dl>
+      ${record.history.length ? ui`<h3>Statusverlauf</h3><ol class="purchase-history">${[...record.history].reverse().map(entry =>
+        `<li><time datetime="${escape(entry.at)}">${escape(new Date(entry.at).toLocaleString(uiLocale()))}</time> · ${escape(tr(statuses[entry.status]))}</li>`).join("")}</ol>` : ""}`;
     const subscriptionDetails = () => ui`<dl class="purchase-details">
-      ${used(record)}
+      ${detail("Abo-Beginn", deliveryLabel(record.started))}
+      ${detail("Abo-Rhythmus", tr(subscriptionIntervals[record.interval || "monthly"]))}${used(record)}
       ${detail("Skip-Frist (Tag im Monat)", record.deadline)}</dl>
-      <h3>Monatliche Entscheidungen</h3>
+      <h3>Entscheidungen nach Monat</h3>
       <button type="button" data-month="">Monat erfassen</button>
       <div class="purchase-list">${Object.entries(record.months).sort(([a], [b]) => b.localeCompare(a))
         .map(([month, payment]) => ui`<button type="button" data-month="${escape(month)}">
         <strong>${escape(monthLabel(month))}</strong><small>${escape(tr(decisions[payment.decision]))}
-        ${payment.price !== "" ? " · " + currency(cents(payment.price)) : ""}
+        ${payment.price !== "" ? " · " + formatPurchasePrice(payment.price, payment.currency) : ""}
         ${payment.paid ? " · " + dateLabel(payment.paid) : ""}</small></button>`).join("")}</div>`;
     const dialog = open(ui`<h3>${escape(record.title)}</h3><dl class="purchase-details">
       ${detail(orders ? "Versandstatus" : "Status", tr(statuses[record.status]))}
       ${waiting
         ? detail(waitlistDates.joined, preciseDateLabel(record.joined)) + detail(waitlistDates.expected_invitation, deliveryLabel(record.expected_invitation))
-        : detail(orders ? "Kosten (EUR)" : "Monatlicher Richtpreis (EUR)", record.price ? currency(cents(record.price)) : "")}
+        : detail(orders ? "Kosten" : subscriptionPriceLabel(record), record.price ? formatPurchasePrice(record.price, record.currency) : "")}
       ${detail("Notizen", record.notes)}</dl>
       ${orders ? orderDetails() : waiting ? "" : subscriptionDetails()}
-      <div class="editor-toolbar">${backButton()}<button type="button" class="primary" data-purchase-edit>Bearbeiten</button></div>`);
+      <div class="editor-toolbar">${backButton()}
+      ${record.calendarOnly ? "" : ui`<button type="button" class="primary" data-purchase-edit>Bearbeiten</button>`}
+      ${record.calendarEventId ? ui`<button type="button" data-purchase-calendar>Im Buchkalender öffnen</button>` : ""}</div>`);
     wireBack(dialog);
-    dialog.querySelector("[data-purchase-edit]").onclick = () => editor(record);
+    const edit = dialog.querySelector("[data-purchase-edit]");
+    const calendar = dialog.querySelector("[data-purchase-calendar]");
+    if (edit) edit.onclick = () => editor(record);
+    if (calendar) calendar.onclick = library.localAction(dialog, () => library.openCalendarOrder(record.calendarEventId));
     dialog.querySelectorAll("[data-month]").forEach(button => {
       button.onclick = () => monthlyEditor(record, button.dataset.month);
     });
@@ -240,11 +338,13 @@ export function showPurchases(library, kind, initialGroup) {
     const dialog = open(ui`<form class="purchase-form">
       ${input("title", orders ? "Titel" : "Abo-Name", record.title, "text", 'maxlength="200" required')}
       ${select("status", orders ? "Versandstatus" : "Status", statuses, record.status)}
-      ${orders ? priceInput(record.price) + Object.entries(orderDates).map(([key, label]) => input(key, label, record[key], "date")).join("") +
+      ${orders ? priceInput(record.price, record.currency) + Object.entries(orderDates).map(([key, label]) => input(key, label, record[key], "date")).join("") +
         Object.entries(deliveryDates).map(([key, label]) => input(key, label, record[key]?.slice(0, 7), "month", monthAttributes)).join("") +
         textarea("issues", "Probleme", record.issues) : ui`
         <div class="purchase-fields" data-subscription-fields>
-          ${input("price", "Monatlicher Richtpreis (EUR)", record.price, "number", 'min="0" max="9999999.99" step="0.01"')}
+          ${subscriptionStart(record.started, now.getFullYear())}
+          ${select("interval", "Abo-Rhythmus", subscriptionIntervals, record.interval || "monthly")}
+          ${priceInput(record.price, record.currency, "Richtpreis pro Ausgabe")}
           ${input("skip_limit", "Maximale Skips in 12 Monaten", record.skip_limit, "number", 'min="0" max="12"')}
           ${input("consecutive_limit", "Maximale Skips in Folge", record.consecutive_limit, "number", 'min="0" max="12"')}
           ${input("deadline", "Skip-Frist (Tag im Monat)", record.deadline, "number", 'min="1" max="31"')}
@@ -265,7 +365,7 @@ export function showPurchases(library, kind, initialGroup) {
         for (const [selector, visible] of [["[data-waitlist-fields]", waiting], ["[data-subscription-fields]", !waiting]]) {
           const fields = form.querySelector(selector);
           fields.hidden = !visible;
-          fields.querySelectorAll("input").forEach(field => {field.disabled = !visible;});
+          fields.querySelectorAll("input,select").forEach(field => {field.disabled = !visible;});
         }
       };
       status.onchange = syncFields;
@@ -275,6 +375,15 @@ export function showPurchases(library, kind, initialGroup) {
       event.preventDefault();
       library.localAction(dialog, async () => {
         const values = Object.fromEntries(new FormData(form));
+        if ("startedMonth" in values) {
+          const {startedMonth, startedYear} = values;
+          if (Boolean(startedMonth) !== Boolean(startedYear)) {
+            throw new Error(tr("Bitte wähle für den Abo-Beginn Monat und Jahr."));
+          }
+          values.started = startedMonth ? `${startedYear}-${startedMonth}` : "";
+          delete values.startedMonth;
+          delete values.startedYear;
+        }
         if (values.price) values.price = form.elements.price.valueAsNumber.toFixed(2);
         if (orders && values.delivery_from && values.delivery_to && values.delivery_from > values.delivery_to) {
           throw new Error(tr("Das Lieferende muss am oder nach dem Lieferbeginn liegen."));
@@ -300,14 +409,23 @@ export function showPurchases(library, kind, initialGroup) {
     const dialog = open(ui`<h3>${escape(record.title)}</h3><form class="purchase-form">
       ${input("month", "Monat", month, "month", 'required min="0001-01" max="9999-12" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="YYYY-MM"')}
       ${select("decision", "Entscheidung", decisions, payment?.decision || "keep")}
-      ${priceInput(payment?.price ?? record.price)}${input("paid", "Zahlungsdatum", payment?.paid, "date")}
+      ${priceInput(payment?.price ?? record.price, payment ? payment.currency || "EUR" : record.currency)}${input("paid", "Zahlungsdatum", payment?.paid, "date")}
       <p class="purchase-hint muted" data-skip-hint role="status"></p><div class="editor-toolbar">
         <button type="button" data-month-back>Zurück</button><button class="primary">Speichern</button>
-      </div></form>`);
+      </div></form><section data-month-books></section>`);
     dialog.querySelector("[data-month-back]").onclick = () => details(record);
     const form = dialog.querySelector("form");
     const {elements} = form;
     elements.month.readOnly = Boolean(existingMonth);
+    const renderBooks = () => {
+      const related = library.state.books.filter(book =>
+        book.purchase_source === `subscription:${record.id}:${elements.month.value}`);
+      dialog.querySelector("[data-month-books]").innerHTML = ui`<h3>Zugeordnete Bücher</h3>
+        ${related.length ? `<ul class="purchase-linked-books">${related.map(book => `<li>
+          <div class="finished-cover">${library.purchaseBookCover(book) || '<span aria-hidden="true">▤</span>'}</div>
+          <div><strong>${escape(book.title)}</strong><small>${escape(book.author)}</small></div>
+        </li>`).join("")}</ul>` : ui`<p class="muted">Keine Bücher zugeordnet.</p>`}`;
+    };
     const warning = () => {
       const selectedMonth = elements.month.value;
       const isSkip = elements.decision.value === "skip";
@@ -334,39 +452,61 @@ export function showPurchases(library, kind, initialGroup) {
       elements.decision.value = stored?.decision || "keep";
       elements.price.value = stored?.price ?? record.price;
       elements.paid.value = stored?.paid || "";
+      elements.currency.value = stored ? stored.currency || "EUR" : record.currency || "EUR";
       warning();
+      renderBooks();
     };
     elements.decision.onchange = warning;
     warning();
+    renderBooks();
     form.onsubmit = event => {
       event.preventDefault();
       library.localAction(dialog, async () => {
         const message = warning();
         if (message && !await library.confirmStyled(message, {accept:"Trotzdem erfassen", cancel:"Abbrechen", danger:false})) return;
-        const {month: selected, decision, price = "", paid = ""} = Object.fromEntries(new FormData(form));
+        const {month: selected, decision, price = "", paid = "", currency} = Object.fromEntries(new FormData(form));
         await save({record:{id:record.id}, month:selected, monthly:{
-          decision, price:price ? Number(price).toFixed(2) : "", paid
+          decision, price:price ? Number(price).toFixed(2) : "", paid, currency
         }});
         details(records().find(item => item.id === record.id));
       })();
     };
   }
 
-  overview();
+  const linked = calendarEventId && records().find(record => record.calendarEventId === calendarEventId);
+  if (linked) {
+    details(linked);
+  } else if (orders) {
+    const dialog = open(ui`<p data-calendar-loading role="status">Lade Vorbestellungen …</p>`);
+    const loading = dialog.querySelector("[data-calendar-loading]");
+    void (async () => {
+      let loaded = await (library.purchaseCardsPending || library.refreshPurchaseCards());
+      while (library.purchaseCardsPending) loaded = await library.purchaseCardsPending;
+      if (dialog.open && loading.isConnected) overview(!loaded);
+    })();
+  } else {
+    overview();
+  }
 }
 
 export function showWishlist(library) {
   function overview() {
-    const entries = Object.values(library.state.purchases?.wishlist || {})
-      .sort((a,b) => a.title.localeCompare(b.title, uiLocale()));
+    const entries = [
+      ...Object.values(library.purchaseData().wishlist || {}).map(entry => ({entry, fullBook:false})),
+      ...library.wishlistBooks().map(entry => ({entry, fullBook:true}))
+    ].sort((a,b) => a.entry.title.localeCompare(b.entry.title, uiLocale()));
     const dialog = library.modal("Wunschliste", ui`<div class="purchase-section">
       <button type="button" class="primary" data-wish-new>Buchwunsch hinzufügen</button>
-      <div class="purchase-list">${entries.map((entry, i) => ui`<button type="button" data-wish-index="${i}">
-        <strong>${escape(entry.title)}</strong><small>${escape(entry.author)}</small></button>`).join("") ||
+      <div class="purchase-list">${entries.map(({entry}, i) => ui`<button type="button" data-wish-index="${i}">
+        <strong>${escape(entry.title)}</strong><small>${[entry.author, entry.isbn && "ISBN " + entry.isbn, entry.asin && "ASIN " + entry.asin].filter(Boolean).map(escape).join(" · ")}</small></button>`).join("") ||
         ui`<p class="muted">Die Wunschliste ist leer.</p>`}</div></div>`);
     dialog.querySelector("[data-wish-new]").onclick = () => editor({});
     dialog.querySelectorAll("[data-wish-index]").forEach(button => {
-      button.onclick = () => editor(entries[Number(button.dataset.wishIndex)]);
+      button.onclick = () => {
+        const {entry, fullBook} = entries[Number(button.dataset.wishIndex)];
+        if (fullBook) library.showDetail(entry.id);
+        else editor(entry);
+      };
     });
   }
 
@@ -374,6 +514,8 @@ export function showWishlist(library) {
     const dialog = library.modal("Wunschliste", ui`<div class="purchase-section"><form class="purchase-form">
       ${input("title", "Titel", entry.title, "text", 'maxlength="200" required')}
       ${input("author", "Autor:innen", entry.author, "text", 'maxlength="200"')}
+      ${input("isbn", "ISBN", entry.isbn, "text", 'maxlength="32"')}
+      ${input("asin", "ASIN", entry.asin, "text", 'maxlength="32" autocapitalize="characters"')}
       ${textarea("notes", "Notizen", entry.notes)}
       <div class="editor-toolbar"><button type="button" data-wish-back>Zur Übersicht</button><button class="primary">Speichern</button>
       ${entry.id ? ui`<button type="button" class="danger" data-wish-remove>Eintrag löschen</button>` : ""}</div></form></div>`);

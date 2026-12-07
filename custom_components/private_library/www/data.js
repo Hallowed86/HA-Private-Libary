@@ -3,7 +3,7 @@ export const fields = {
   isbn:"ISBN", published:"Erscheinungsdatum", pages:"Seiten", asin:"ASIN (Kindle)", publisher:"Verlag", language:"Sprache", format:"Format", edition:"Ausgabe",
   work:"Gemeinsames Werk", collection:"Sammlung", tags:"Tags", room:"Zimmer", bookcase:"Regal", shelf:"Fach",
   status:"Lesestatus", read_started:"Lesen begonnen am", read_at:"Gelesen am", rating:"Bewertung", notes:"Notizen", borrower:"Verliehen an", due:"Rückgabe am",
-  purchase_price:"Kaufpreis (EUR)", purchase_date:"Kaufdatum", purchase_source:"Kaufzuordnung",
+  purchase_price:"Kaufpreis", purchase_currency:"Währung", purchase_date:"Kaufdatum", purchase_source:"Kaufzuordnung",
   spine_url:"Buchrücken-Bild (HTTPS)", edge_url:"Farbschnitt-Bild (HTTPS)",
   created_at:"Hinzugefügt am", updated_at:"Geändert am", cover_url:"Cover-URL", cover:"Eigenes Cover"
 };

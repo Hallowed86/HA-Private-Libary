@@ -1,13 +1,19 @@
-import {completedInPeriod} from "./reading-summary.js?v=1.1.0";
-import {purchaseSources, purchaseStatistics, showPurchases, showWishlist, formatPurchasePrice} from "./purchases.js?v=1.1.0";
-import {shelfGroups, shelfFace} from "./shelf.js?v=1.1.0";
-import {tr, ui as localizeHtml, markup, setLanguage, uiLocale} from "./i18n.js?v=1.1.0";
-import {showBookCalendar, showReadingTracker, showReminderSettings, showTrackerDisplaySettings, renderTrackerStatistics} from "./planner.js?v=1.1.0";
-import {fields, canonicalIsbn, duplicatePairs, pairKey, parseCsv, exportCsv, importConflicts} from "./data.js?v=1.1.0";
-import {frame, scanBarcode, detectCover, cropCover} from "./camera.js?v=1.1.0";
-import {shrinkCover, remoteCover, decodeCoverImage} from "./covers.js?v=1.1.0";
+import {completedInPeriod} from "./reading-summary.js?v=1.2.0";
+import {purchaseSources, purchaseStatisticDates, purchaseStatistics, showPurchases, showWishlist, formatPurchasePrice, ordersWithCalendar, purchaseSourceLabel} from "./purchases.js?v=1.2.0";
+import {shelfGroups, shelfFace} from "./shelf.js?v=1.2.0";
+import {tr, ui as localizeHtml, markup, setLanguage, uiLocale} from "./i18n.js?v=1.2.0";
+import {showBookCalendar, showReadingTracker, showReminderSettings, showTrackerDisplaySettings, renderTrackerStatistics} from "./planner.js?v=1.2.0";
+import {fields, canonicalIsbn, duplicatePairs, pairKey, parseCsv, exportCsv, importConflicts} from "./data.js?v=1.2.0";
+import {frame, scanBarcode, detectCover, cropCover} from "./camera.js?v=1.2.0";
+import {shrinkCover, remoteCover, decodeCoverImage} from "./covers.js?v=1.2.0";
 
 const bookViews = {grid:"Cover-Galerie",list:"Listenansicht",shelf:"Regalansicht · Cover",spine:"Buchrücken",edge:"Farbschnitt"};
+
+const statisticsSections = {
+  overview:"Kennzahlen", collections:"Bücher pro Sammlung", reading:"Leseverlauf",
+  finished:"Gelesene Bücher im Zeitraum", spending:"Buchausgaben und Abo-Entscheidungen",
+  tracker:"Lesetracker · Seiten pro Tag", pixels:"Lesen in Pixeln"
+};
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -112,6 +118,7 @@ const norm = value => String(value || "").normalize("NFKD").replace(/[\u0300-\u0
 const compactSearch = value => norm(value).replace(/\s+/g, "");
 const isRead = book => ["gelesen","completed","finished","read","abgeschlossen"].includes(norm(book.status));
 const isReading = book => ["lese ich","reading","currently reading"].includes(norm(book.status));
+const isDisposed = book => ["sold","gifted"].includes(book.disposition);
 const isUnread = book => ["sub","ungelesen","unread","to read","to-read"].includes(norm(book.status));
 const workTitle = value => norm(value).replace(/^(?:a|an|the|der|die|das|ein|eine|einer)\s+/, "");
 const errorMessage = error => {
@@ -142,6 +149,12 @@ class PrivateLibrary extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode:"open"});
+    this.shadowRoot.addEventListener("keydown", event => {
+      if (event.key !== "Tab" || this.shadowRoot.querySelector("dialog[open]")) return;
+      this.shadowRoot.querySelectorAll(".book-tile[data-pointer-focus]").forEach(card => {
+        delete card.dataset.pointerFocus;
+      });
+    });
     this.selected = new Set();
     this.booksSelectionMode = false;
     this.query = "";
@@ -168,6 +181,12 @@ class PrivateLibrary extends HTMLElement {
     this.statsVisible = {};
     this.statsEditing = false;
     this.statsOrder = [];
+    this.statisticsSections = {};
+    this.statisticsCurrency = "EUR";
+    try {
+      const stored = JSON.parse(localStorage.getItem("private_library_statistics_sections"));
+      if (stored && typeof stored === "object" && !Array.isArray(stored)) this.statisticsSections = stored;
+    } catch {}
     this.readPeriod = {year:new Date().getFullYear(), month:"",endMonth:"",day:""};
     this.readStatsOpen = false;
     this.statisticsPage = false;
@@ -314,7 +333,7 @@ class PrivateLibrary extends HTMLElement {
     this.started = true;
     this.lang = uiLocale();
     this.libraryTitle = tr("Meine Bibliothek");
-    this.shadowRoot.innerHTML = localizeHtml`<link rel="stylesheet" href="/api/private_library/assets/style.css?v=1.1.0">
+    this.shadowRoot.innerHTML = localizeHtml`<link rel="stylesheet" href="/api/private_library/assets/style.css?v=1.2.0">
       <main class="library-shell"><header class="hero"><div class="hero-title"><div class="eyebrow">PRIVATE BIBLIOTHEK</div><h1><span id="libraryTitle">Meine Bibliothek</span><button id="growthOpen" type="button" class="growth-secret-book" aria-label="Geheime Bibliothek öffnen" title="Ein kleines Geheimnis" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5c-2.5-2-6.4-2.2-9-1.2v12c3-1 6.5-.7 9 1.3 2.5-2 6-2.3 9-1.3v-12c-2.6-1-6.5-.8-9 1.2Z"/><path d="M12 6.5v12.1"/><path d="m19.5 2 .7 1.7 1.8.7-1.8.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7Z"/></svg></button></h1><div class="hero-subtitle-row"><p class="subtitle">Deine persönliche Büchersammlung.</p><span class="happy-reading happy-reading-mobile">Happy Reading</span></div></div><div class="hero-actions"><button id="add" class="primary add-button">＋ Buch hinzufügen</button><span class="happy-reading happy-reading-wide">Happy Reading</span><div class="options-anchor" hidden><button id="options" class="icon-button" title="Optionen und Einstellungen" aria-label="Optionen und Einstellungen" aria-haspopup="menu" aria-expanded="false" aria-controls="optionsMenu">⚙</button><div id="optionsMenu" class="options-dropdown" role="menu" hidden><button type="button" role="menuitem" data-menu="sources">⚙ Datenquellen</button><button type="button" role="menuitem" data-menu="locations">⌖ Standorte &amp; Tags</button><button type="button" role="menuitem" data-menu="transfer">⇅ Import &amp; Export</button><button type="button" role="menuitem" data-menu="stats">▦ Dashboard-Kacheln</button><button type="button" role="menuitem" data-menu="random">⚄ Zufallsauswahl</button><button type="button" role="menuitem" data-menu="reading">◷ Lesedatum &amp; Zeitraum</button><button type="button" role="menuitem" data-menu="details">▤ Buchdetails anpassen</button><button type="button" role="menuitem" data-menu="camera">📷 Coverkamera</button><button type="button" role="menuitem" data-menu="theme">🎨 Farben &amp; Themes</button></div></div></div></header>
       <section class="stats" id="stats" aria-label="Bibliotheksübersicht"></section><div class="stats-edit-actions"><button type="button" id="cycleBookView" aria-controls="list" aria-label="Ansicht wechseln">${uiIcon("repeat",17)}<span>Ansicht wechseln</span></button><button type="button" id="editStats" aria-pressed="false">⚙ Karten anpassen</button></div><section class="read-statistics" id="readStatistics" hidden></section>
       <section class="toolbar"><div class="searchbox"><span aria-hidden="true">⌕</span><input id="query" type="text" placeholder="Titel, Autor:in, ISBN, Reihe, Tags oder Standort" aria-label="Bestand durchsuchen"><button id="clearQuery" class="search-clear" type="button" aria-label="Suche löschen" title="Suche löschen">✕</button></div>
@@ -325,6 +344,7 @@ class PrivateLibrary extends HTMLElement {
       <nav class="utility" hidden><button id="transfer">⇅ Import &amp; Export</button><button id="dupes">Duplikate</button><button id="refresh">↻ Aktualisieren</button></nav>
       <p id="notice" role="status"></p>
       <div class="selection-toolbar"><div class="selection-heading"><button id="toggleBookSelection" type="button" aria-pressed="false">☑ Bücher auswählen</button></div><div class="selection-controls" hidden><button id="select">Alle auswählen</button><button id="clear">Auswahl aufheben</button><button id="bulk">Auswahl bearbeiten</button></div></div>
+      <p id="libraryLoading" class="library-loading muted" role="status">Lade Sammlung …</p>
       <section id="list" class="cover-grid" aria-label="Bücher"></section>
       <nav class="library-bottom-nav" aria-label="Bibliotheksnavigation">
         <button type="button" data-view="home" aria-current="page"><span aria-hidden="true">${uiIcon("home")}</span><span class="planner-nav-label mobile-single-line">Home</span></button>
@@ -338,7 +358,7 @@ class PrivateLibrary extends HTMLElement {
     this.$("bookCalendar").onclick = () => this.run(() => showBookCalendar(this));
     this.$("readingTracker").onclick = () => this.run(() => showReadingTracker(this, image));
     this.attachThemeSelects();
-    this.$("dialog").addEventListener("close", () => {this.editor = null;this.unlockScroll();});
+    this.$("dialog").addEventListener("close", () => {this.closeSelectMenu?.();this.editor = null;this.unlockScroll();});
     this.$("camera").addEventListener("close", () => this.stopCamera());
     this.$("add").onclick = () => this.showEditor({});
     this.$("growthOpen").onclick = () => this.showGrowingLibrary();
@@ -590,31 +610,43 @@ class PrivateLibrary extends HTMLElement {
   attachThemeSelects(root=this.shadowRoot) {
     if (!root || root.dataset?.selectsBound==='true')return;
     if(root.dataset)root.dataset.selectsBound='true';
+    const usesThemedMenu = select => select && !select.disabled && !select.hasAttribute("data-native-select")
+      && !window.matchMedia('(pointer: coarse)').matches
+      && (select.hasAttribute("data-statistics-select") || window.innerWidth > 800);
     root.addEventListener('pointerdown',event=>{
       const select=event.target.closest?.('select');
-      if(!select || select.disabled || event.button!==0)return;
+      if(!usesThemedMenu(select) || event.button!==0)return;
       // A native picker must own touch screens: opening our popover as well
       // caused overlapping menus on iOS/Android.
-      if(event.pointerType==='touch' || event.pointerType==='pen' || window.matchMedia('(pointer: coarse)').matches || window.innerWidth<=800)return;
+      if(event.pointerType==='touch' || event.pointerType==='pen')return;
       // Native iOS picker remains available for touch and accessibility.
       event.preventDefault();this.openSelectMenu(select);
     },true);
     root.addEventListener('keydown',event=>{
       const select=event.target.closest?.('select');
-      if(select && !select.disabled && !window.matchMedia('(pointer: coarse)').matches && window.innerWidth>800 && (event.key==='Enter'||event.key===' '||event.key==='ArrowDown')){
-        event.preventDefault();this.openSelectMenu(select);
+      if(usesThemedMenu(select) && ["Enter"," ","ArrowDown","ArrowUp"].includes(event.key)){
+        event.preventDefault();this.openSelectMenu(select, true);
       }
     },true);
   }
-  openSelectMenu(select) {
-    this.shadowRoot.querySelector('.library-select-menu')?.remove();
+  openSelectMenu(select, keyboard = false) {
+    this.closeSelectMenu?.();
     const menu=document.createElement('div');menu.className='library-select-menu';
-    menu.setAttribute('role','listbox');menu.setAttribute('aria-label',select.getAttribute('aria-label')||select.closest('label')?.textContent?.trim()||'Auswahl');
+    menu.setAttribute('role','listbox');menu.setAttribute('aria-label',select.getAttribute('aria-label')||select.closest('label')?.firstChild?.textContent?.trim()||'Auswahl');
     const options=[...select.options].filter(o=>!o.disabled && !o.hidden && !(o.value==='' && /wählen|choose|select/i.test(o.textContent)));
     options.forEach(option=>{
       const button=document.createElement('button');button.type='button';button.setAttribute('role','option');
       button.setAttribute('aria-selected',String(option.value===select.value));button.textContent=option.textContent;
-      button.onclick=()=>{select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));menu.remove();this.shadowRoot.removeEventListener('pointerdown',stop,true);select.focus();};menu.append(button);
+      button.onclick=()=>{
+        const restoreFocus = keyboard || button.matches(":focus-visible");
+        close();
+        if (select.value !== option.value) {
+          select.value=option.value;
+          select.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+        if (restoreFocus) focusField();
+      };
+      menu.append(button);
     });
     const rect=select.getBoundingClientRect();
     const holder=this.$('dialog')?.open?this.$('dialog'):this.shadowRoot;
@@ -640,10 +672,41 @@ class PrivateLibrary extends HTMLElement {
     menu.style.top=`${top-originTop}px`;
     menu.style.left=`${left-originLeft}px`;
     menu.style.maxHeight=`${height}px`;
-    const stop=ev=>{if(!menu.contains(ev.target)&&ev.target!==select){menu.remove();this.shadowRoot.removeEventListener('pointerdown',stop,true);}};
+    const focusField=()=>{
+      const replacement = select.id ? this.$(select.id) :
+        select.name ? this.shadowRoot.querySelector(`select[name="${CSS.escape(select.name)}"]`) : null;
+      (select.isConnected ? select : replacement)?.focus({preventScroll:true});
+    };
+    const close=()=>{
+      menu.remove();
+      this.shadowRoot.removeEventListener('pointerdown',stop,true);
+      this.shadowRoot.removeEventListener('keydown',handleKey,true);
+      if (this.closeSelectMenu === close) this.closeSelectMenu = null;
+    };
+    const stop=event=>{if(!menu.contains(event.target)&&event.target!==select)close();};
+    const buttons=[...menu.children];
+    const handleKey=event=>{
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        if (keyboard || menu.contains(event.target)) focusField();
+      } else if (event.key === "Tab") {
+        close();
+        focusField();
+      } else if (menu.contains(event.target) && ["ArrowDown","ArrowUp","Home","End"].includes(event.key)) {
+        event.preventDefault();
+        const index=buttons.indexOf(event.target);
+        const next={Home:0,End:buttons.length-1,ArrowDown:Math.min(index+1,buttons.length-1),ArrowUp:Math.max(index-1,0)};
+        buttons[next[event.key]]?.focus();
+      }
+    };
+    this.closeSelectMenu=close;
     this.shadowRoot.addEventListener('pointerdown',stop,true);
+    this.shadowRoot.addEventListener('keydown',handleKey,true);
     const selected=menu.querySelector('[aria-selected="true"]');
-    if(selected)menu.scrollTop=Math.max(0,selected.offsetTop+selected.offsetHeight-menu.clientHeight+6);
+    if (keyboard) (selected || buttons[0])?.focus();
+    else if(selected)menu.scrollTop=Math.max(0,selected.offsetTop+selected.offsetHeight-menu.clientHeight+6);
   }
 
   async run(action, errorTarget) {
@@ -673,10 +736,86 @@ class PrivateLibrary extends HTMLElement {
   }
 
   async refresh() {
-    this.state = await this.request("GET");
-    this.renderList();
+    const loading = this.$("libraryLoading");
+    if (!this.state) loading.hidden = false;
+    try {
+      this.state = await this.request("GET");
+      this.renderList();
+    } finally {
+      loading.hidden = true;
+    }
     this.say("");
+    void this.refreshPurchaseCards();
   }
+
+  purchaseData() {
+    const purchases = this.state?.purchases || {};
+    return {...purchases, orders:ordersWithCalendar(purchases.orders, this.calendarOrders)};
+  }
+
+  purchaseBookCover(book) {
+    return image(book);
+  }
+
+  openCalendarOrder(id) {
+    return showBookCalendar(this, id);
+  }
+
+  purchaseCardCounts(purchases) {
+    const subscriptions = Object.values(purchases.subscriptions || {});
+    return {
+      "Buch-Abos":subscriptions.filter(item => item.status === "active").length,
+      "Vorbestellungen":Object.values(purchases.orders).filter(item => ["ordered","processing","shipped"].includes(item.status)).length,
+      "Wartelisten":subscriptions.filter(item => item.status === "waiting").length,
+      "Wunschliste":Object.keys(purchases.wishlist || {}).length + this.wishlistBooks().length
+    };
+  }
+
+  renderPurchaseCardCounts() {
+    for (const [label, count] of Object.entries(this.purchaseCardCounts(this.purchaseData()))) {
+      const element = this.$("stats").querySelector(`[data-stat-name="${label}"] .stat-number`);
+      if (element) element.textContent = count;
+    }
+  }
+
+  openCalendarPurchase(event) {
+    this.calendarOrders = [...(this.calendarOrders || []).filter(item => item.id !== event.id), event];
+    this.renderPurchaseCardCounts();
+    showPurchases(this, "orders", undefined, event.id);
+  }
+
+  refreshPurchaseCards() {
+    const pending = this.loadPurchaseCards().finally(() => {
+      if (this.purchaseCardsPending === pending) this.purchaseCardsPending = null;
+    });
+    this.purchaseCardsPending = pending;
+    return pending;
+  }
+
+  async loadPurchaseCards() {
+    const request = this.purchaseCardsRequest = (this.purchaseCardsRequest || 0) + 1;
+    const state = this.state;
+    try {
+      let data;
+      try {
+        data = await this.request("GET", "/purchases");
+        if (!Array.isArray(data?.events)) throw new Error("Missing calendar events");
+      } catch {
+        const planner = await this.request("GET", "/planner");
+        data = {events:Object.values(planner.events || {}).filter(event => event.kind === "box" && event.ordered)};
+      }
+      if (request !== this.purchaseCardsRequest) return;
+      this.calendarOrders = data.events || [];
+      if (data.purchases && state && this.state === state) this.state.purchases = data.purchases;
+      this.renderPurchaseCardCounts();
+      return true;
+    } catch (error) {
+      // The current inventory already contains the manually recorded purchases.
+      if (request === this.purchaseCardsRequest) this.say(tr("Kalender-Vorbestellungen konnten nicht geladen werden."));
+      return false;
+    }
+  }
+
   async save(books, ignored = this.state.ignored, touchIds = []) {
     if (this.saving) throw new Error(tr("Es wird bereits gespeichert."));
     this.saving = true;
@@ -725,17 +864,29 @@ class PrivateLibrary extends HTMLElement {
     try {
       const result = await this.request("POST", "/patch", {revision:this.state.revision, purchase_change});
       this.state = {...this.state, ...result};
-      this.renderList();
+      this.renderPurchaseCardCounts();
       this.say(tr("Gespeichert."));
     } finally {this.saving = false;}
   }
 
+  inventoryBooks() {
+    return this.nonWishlistBooks().filter(book => !isDisposed(book));
+  }
+
+  nonWishlistBooks() {
+    return (this.state?.books || []).filter(book => book.status !== "Wunschliste");
+  }
+
+  wishlistBooks() {
+    return (this.state?.books || []).filter(book => book.status === "Wunschliste");
+  }
+
   visible() {
     const query = compactSearch(this.query.trim());
-    return (this.state?.books || []).filter(book =>
+    const candidates = this.filter === "disposed" ? this.nonWishlistBooks().filter(isDisposed) : this.inventoryBooks();
+    return candidates.filter(book =>
       (this.filter !== "noisbn" || !book.isbn?.trim()) &&
       (this.filter !== "loan" || book.borrower?.trim()) &&
-      (this.filter !== "disposed" || ["sold","gifted"].includes(book.disposition)) &&
       (this.filter !== "special" || /fairyloot|smut|special|exclusive|locked library|page & wick|everheart/i.test([book.collection,book.edition].join(" "))) &&
       (this.filter !== "rated" || Number(book.rating) > 0) &&
       (this.filter !== "unread" || isUnread(book)) &&
@@ -802,7 +953,7 @@ class PrivateLibrary extends HTMLElement {
       const control=this.$(key+"Filter");
       const values=new Map();
       for(const value of this.locationPresets[key]||[]) if(String(value).trim()) values.set(norm(value),String(value).trim());
-      for(const book of this.state.books) {
+      for(const book of this.inventoryBooks()) {
         // Narrow the next dropdown to the selected room and/or bookcase.
         if(key!=="room" && this.locationFilter.room && norm(book.room)!==norm(this.locationFilter.room)) continue;
         if(key==="shelf" && this.locationFilter.bookcase && norm(book.bookcase)!==norm(this.locationFilter.bookcase)) continue;
@@ -839,7 +990,7 @@ class PrivateLibrary extends HTMLElement {
   }
   toggleStatsEditing() {
     this.statsEditing=!this.statsEditing;
-    this.renderList();
+    this.renderDashboardCards();
     if (this.statsEditing) this.$("stats")?.scrollIntoView({block:"nearest",behavior:"smooth"});
   }
   showStatsSettings() {
@@ -854,7 +1005,7 @@ class PrivateLibrary extends HTMLElement {
       const checkbox=card.querySelector(".stat-visibility");
       if(checkbox) checkbox.onchange=e=>{
         this.statsVisible[card.dataset.statName]=e.target.checked;
-        this.saveStatsPreferences();this.renderList();
+        this.saveStatsPreferences();this.renderDashboardCards();
       };
       if(!this.statsEditing)return;
       card.draggable=true;
@@ -871,7 +1022,7 @@ class PrivateLibrary extends HTMLElement {
         const order=[...this.statsOrder];const from=order.indexOf(moving),to=order.indexOf(target);
         if(from<0||to<0)return;
         order.splice(from,1);order.splice(to,0,moving);this.statsOrder=order;
-        this.saveStatsOrder();this.renderList();
+        this.saveStatsOrder();this.renderDashboardCards();
       });
       // Tap anywhere to select a card. Hold briefly, then drag with a
       // floating preview to reorder it. No tiny checkbox target required.
@@ -879,7 +1030,7 @@ class PrivateLibrary extends HTMLElement {
         if(event.target.closest("input") || this._statDragJustFinished)return;
         const key=card.dataset.statName;
         this.statsVisible[key]=this.statsVisible[key]===false;
-        this.saveStatsPreferences();this.renderList();
+        this.saveStatsPreferences();this.renderDashboardCards();
       });
       card.addEventListener("pointerdown",event=>{
         if(event.pointerType==="mouse"||event.target.closest("input")||event.button!==0)return;
@@ -925,7 +1076,7 @@ class PrivateLibrary extends HTMLElement {
           const order=[...this.statsOrder],from=order.indexOf(key),to=order.indexOf(dest.dataset.statName);
           if(from<0||to<0)return;
           order.splice(from,1);order.splice(to,0,key);
-          this.statsOrder=order;this.saveStatsOrder();this.renderList();
+          this.statsOrder=order;this.saveStatsOrder();this.renderDashboardCards();
         };
         const cancel=e=>end(e);
         window.addEventListener("pointermove",move,true);
@@ -955,13 +1106,48 @@ class PrivateLibrary extends HTMLElement {
     const back=target.querySelector('#analyticsBack');
     back?.remove();
     this.bindReadingPeriod(target, rerender);
+    this.bindStatisticsSettings(target);
+  }
+
+  bindStatisticsSettings(target) {
+    const applyVisibility = () => {
+      for (const section of target.querySelectorAll("[data-statistics-section]")) {
+        section.hidden = this.statisticsSections[section.dataset.statisticsSection] === false;
+      }
+      const period = target.querySelector(".statistics-period");
+      if (period) {
+        const showReadingPeriod = this.statisticsSections.reading !== false || this.statisticsSections.finished !== false;
+        period.hidden = !showReadingPeriod && this.statisticsSections.spending === false;
+        for (const field of period.querySelectorAll("[data-reading-period-field]")) {
+          field.hidden = !showReadingPeriod;
+        }
+      }
+      const tracker = target.querySelector(".planner-statistics");
+      if (tracker) tracker.hidden = this.statisticsSections.tracker === false && this.statisticsSections.pixels === false;
+    };
+    for (const field of target.querySelectorAll("[data-statistics-setting]")) {
+      field.onchange = () => {
+        this.statisticsSections[field.dataset.statisticsSetting] = field.checked;
+        try { localStorage.setItem("private_library_statistics_sections", JSON.stringify(this.statisticsSections)); } catch {}
+        applyVisibility();
+      };
+    }
+    const currency = target.querySelector('[name="statisticsCurrency"]');
+    if (currency) currency.onchange = () => {
+      this.statisticsCurrency = currency.value;
+      const section = target.querySelector('[data-statistics-section="spending"]');
+      section.innerHTML = purchaseStatistics(this.nonWishlistBooks(), this.state.purchases, this.readPeriod.year, this.statisticsCurrency);
+      this.bindStatisticsSettings(target);
+      section.querySelector('[name="statisticsCurrency"]')?.focus();
+    };
+    applyVisibility();
   }
 
   bindReadingPeriod(target, rerender) {
     for (const [id, key] of Object.entries({readYear:"year", readMonth:"month", readEndMonth:"endMonth", readDay:"day"})) {
       target.querySelector("#" + id).onchange = ({target:field}) => {
         this.readPeriod[key] = key === "year"
-          ? Math.max(1900, Math.min(2200, Number(field.value) || new Date().getFullYear()))
+          ? Number(field.value)
           : field.value;
         if (key === "month") {
           this.readPeriod.day = "";
@@ -998,7 +1184,7 @@ class PrivateLibrary extends HTMLElement {
     if(!box)return;
     box.hidden=!this.statisticsPage;
     if(!this.statisticsPage)return;
-    const books=this.state?.books||[];
+    const books=this.inventoryBooks();
     const total=books.length;
     const rated=books.filter(b=>Number(b.rating)>0).length;
     const read=books.filter(isRead).length;
@@ -1023,12 +1209,21 @@ class PrivateLibrary extends HTMLElement {
     const background=segments.length?`conic-gradient(${segments.map(part=>`${part.color} ${part.from.toFixed(3)}% ${part.to.toFixed(3)}%`).join(',')})`:'conic-gradient(#52636e 0 100%)';
     const format=n=>Number(n).toLocaleString(uiLocale());
     const statTile=(icon,n,label,more='')=>localizeHtml`<div class="analytics-kpi"><span class="analytics-kpi-icon" aria-hidden="true">${icon}</span><div><strong>${n}</strong><span>${tr(label)}</span>${more?localizeHtml`<small>${more}</small>`:''}</div></div>`;
-    const y=this.readPeriod.year;
-    const dates=books.filter(book=>isRead(book)&&/^\d{4}-\d{2}-\d{2}$/.test(book.read_at||''));
+    const recordedBooks = this.nonWishlistBooks();
+    const dates=recordedBooks.filter(book=>isRead(book)&&/^\d{4}-\d{2}-\d{2}$/.test(book.read_at||''));
+    const datedActivity = [...dates.map(book => book.read_at), ...purchaseStatisticDates(recordedBooks, this.state?.purchases)];
+    const years = [...new Set(datedActivity.filter(date => /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date || ""))
+      .map(date => Number(date.slice(0, 4))))].sort((a, b) => b - a);
+    if (years.length && !years.includes(this.readPeriod.year)) {
+      this.readPeriod = {year:years[0], month:"", endMonth:"", day:""};
+    }
+    const {year:y, month, endMonth, day} = this.readPeriod;
     const finished = completedInPeriod(dates, this.readPeriod);
     const current = finished.length;
     const previous = completedInPeriod(dates, {...this.readPeriod, year:y-1}).length;
-    const {month, endMonth, day} = this.readPeriod;
+    const yearOptions = years.map(year =>
+      `<option value="${year}" ${year === y ? "selected" : ""}>${year}</option>`).join("")
+      || localizeHtml`<option value="">Keine Jahresdaten</option>`;
     const monthOptions = (selected, minimum = "") => Array.from({length:12}, (_, i) => {
       const key = String(i + 1).padStart(2, "0");
       return key < minimum ? "" : `<option value="${key}" ${key === selected ? "selected" : ""}>${new Date(2020,i,1).toLocaleDateString(uiLocale(), {month:"long"})}</option>`;
@@ -1037,24 +1232,29 @@ class PrivateLibrary extends HTMLElement {
     const max=Math.max(1,...monthly),best=monthly.indexOf(Math.max(...monthly));
     box.innerHTML=localizeHtml`<div class="analytics-panel">
       <header class="analytics-heading"><button type="button" id="analyticsBack" aria-label="Zur Bibliothek zurück" title="Zur Bibliothek zurück">←</button><h2>Statistik</h2></header>
-      <section class="analytics-kpis" aria-label="Kennzahlen">
+      <details class="statistics-section-settings"><summary>Statistik anpassen</summary>
+        <div class="settings-checkbox-grid">${Object.entries(statisticsSections).map(([key,label]) =>
+          `<label><input type="checkbox" data-statistics-setting="${key}" ${this.statisticsSections[key] !== false ? "checked" : ""}><span>${esc(tr(label))}</span></label>`
+        ).join("")}</div></details>
+      <section class="analytics-kpis" aria-label="Kennzahlen" data-statistics-section="overview">
         ${statTile('▤',format(total),'Bücher')}
         ${statTile('☆',format(rated),'Bewertet')}
         ${statTile('◉',percent+' %','Gelesen','Anteil am Gesamtbestand')}
         ${statTile('▤',average===null?'–':format(average),'Seiten (Ø)',`${format(pages.length)} Bücher mit Seitenzahl`)}
       </section>
-      <section class="analytics-section" aria-labelledby="collectionTitle"><h3 id="collectionTitle">Bücher pro Sammlung</h3>
+      <div class="analytics-section statistics-period"><div class="read-period"><label>Jahr <select data-statistics-select id="readYear" ${years.length ? "" : "disabled"}>${yearOptions}</select></label>
+        <label data-reading-period-field>Monat ab <select data-statistics-select id="readMonth" ${years.length ? "" : "disabled"}><option value="">Alle Monate</option>${monthOptions(month)}</select></label>
+        <label data-reading-period-field>Monat bis <select data-statistics-select id="readEndMonth" ${month ? "" : "disabled"}><option value="">Einzelner Monat</option>${monthOptions(endMonth, month)}</select></label>
+        <label data-reading-period-field>Tag <select data-statistics-select id="readDay" ${month && (!endMonth || endMonth===month) ? "" : "disabled"}><option value="">Alle Tage</option>${Array.from({length:month ? new Date(y,Number(month),0).getDate() : 0},(_,i)=>localizeHtml`<option value="${String(i+1).padStart(2,'0')}" ${day===String(i+1).padStart(2,'0')?'selected':''}>${i+1}</option>`).join('')}</select></label></div>
+      </div>
+      <section class="analytics-section" aria-labelledby="collectionTitle" data-statistics-section="collections"><h3 id="collectionTitle">Bücher pro Sammlung</h3>
         <div class="analytics-collection-body">
           <div class="analytics-donut" role="img" aria-label="Verteilung von ${format(total)} Büchern auf ${groups.length} Sammlungsgruppen" style="--donut-fill:${background}"><div class="analytics-donut-inner"><strong>${format(total)}</strong><span>Gesamt</span></div></div>
           <div class="analytics-legend">${segments.length?segments.map(part=>localizeHtml`<div class="analytics-legend-row"><span class="analytics-legend-label"><i style="background:${part.color}"></i><span title="${esc(part.name)}">${esc(part.name)}</span></span><strong>${format(part.n)} <small>(${Math.round(part.n/total*100)} %)</small></strong></div>`).join(''):markup('<p>Noch keine Bücher vorhanden.</p>')}</div>
         </div>
         ${groups.length>5?markup('<p class="analytics-footnote">Die fünf größten Sammlungsgruppen werden einzeln angezeigt; weitere sind unter „Sonstige“ zusammengefasst.</p>'):''}
       </section>
-      <section class="analytics-section analytics-reading" aria-labelledby="readingTitle"><h3 id="readingTitle">Leseverlauf</h3>
-        <div class="read-period"><label>Jahr <input type="number" min="1900" max="2200" id="readYear" value="${y}"></label>
-        <label>Monat ab <select id="readMonth"><option value="">Alle Monate</option>${monthOptions(month)}</select></label>
-        <label>Monat bis <select id="readEndMonth" ${month ? "" : "disabled"}><option value="">Einzelner Monat</option>${monthOptions(endMonth, month)}</select></label>
-        <label>Tag <select id="readDay" ${month && (!endMonth || endMonth===month) ? "" : "disabled"}><option value="">Alle Tage</option>${Array.from({length:month ? new Date(y,Number(month),0).getDate() : 0},(_,i)=>localizeHtml`<option value="${String(i+1).padStart(2,'0')}" ${day===String(i+1).padStart(2,'0')?'selected':''}>${i+1}</option>`).join('')}</select></label></div>
+      <section class="analytics-section analytics-reading" aria-labelledby="readingTitle" data-statistics-section="reading"><h3 id="readingTitle">Leseverlauf</h3>
         <div class="read-comparison"><strong>${current} gelesen</strong><span>Vorjahr: ${previous} · ${current-previous>=0?'+':''}${current-previous} Bücher</span></div>
         <div class="read-bars" aria-label="Gelesene Bücher je Monat">${monthly.map((n,i)=>localizeHtml`<div class="read-bar"><span>${n}</span><div style="height:${Math.max(2,n/max*80)}px"></div><small>${i+1}</small></div>`).join('')}</div>
         <p class="analytics-footnote">${monthly.some(Boolean)?tr('Lesestärkster Monat: ')+new Date(y,best,1).toLocaleDateString(uiLocale(),{month:'long'})+' ('+monthly[best]+' Bücher).':tr('Für dieses Jahr sind noch keine abgeschlossenen Lesedaten erfasst.')} ${dates.length} Bücher insgesamt mit Lesedatum. Bücher ohne Lesedatum können nicht zeitlich zugeordnet werden.</p>
@@ -1064,7 +1264,7 @@ class PrivateLibrary extends HTMLElement {
       this.closeStatisticsPage();
       this.shadowRoot.querySelectorAll('.library-bottom-nav [data-view]').forEach(item=>{if(item.dataset.view==='home')item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');});
     };
-    box.insertAdjacentHTML("beforeend", localizeHtml`<section class="analytics-section finished-books">
+    box.insertAdjacentHTML("beforeend", localizeHtml`<section class="analytics-section finished-books" data-statistics-section="finished">
       <h3>Gelesene Bücher im Zeitraum</h3>
       ${finished.length ? `<ul>${finished.map(book => {
         const series = [book.series, book.volume ? tr("Band") + " " + book.volume : ""].filter(Boolean).join(" · ");
@@ -1077,10 +1277,11 @@ class PrivateLibrary extends HTMLElement {
     const trackerStats=document.createElement("section");
     trackerStats.className="analytics-section analytics-reading planner-statistics";
     trackerStats.textContent=tr("Lesetracker-Statistik wird geladen …");
-    box.insertAdjacentHTML("beforeend", purchaseStatistics(books, this.state?.purchases, y));
+    box.insertAdjacentHTML("beforeend", `<div data-statistics-section="spending">${purchaseStatistics(recordedBooks, this.state?.purchases, y, this.statisticsCurrency)}</div>`);
     box.append(trackerStats);
     void renderTrackerStatistics(this,trackerStats);
     this.bindReadingPeriod(box, () => this.renderReadStatistics());
+    this.bindStatisticsSettings(box);
   }
 
   rollRandom() {
@@ -1394,7 +1595,7 @@ class PrivateLibrary extends HTMLElement {
   }
 
   showGrowingLibrary() {
-    const realCount=this.state?.books?.length || 0;
+    const realCount=this.inventoryBooks().length;
     const dialog=this.modal(tr("Meine wachsende Bibliothek"), localizeHtml`<div class="growth-intro"><p>Mit jedem Meilenstein wächst dein magisches Bücherzimmer. Die Vorschau verändert <strong>keine</strong> Einträge.</p><span class="growth-live-count">Aktueller Bestand: <strong>${realCount.toLocaleString(uiLocale())}</strong> Bücher</span></div><div id="growthStage" class="growth-stage"></div><div class="growth-explore"><p>Ausbaustufen ansehen</p><div class="growth-milestones" role="group" aria-label="Meilenstein-Vorschau">${libraryMilestones.map(n=>localizeHtml`<button type="button" data-growth-preview="${n}" aria-label="${n} Bücher anzeigen">${n.toLocaleString(uiLocale())}</button>`).join("")}</div><button type="button" id="growthReal" class="growth-reset">↺ Deinen aktuellen Stand anzeigen</button></div>`);
     dialog.dataset.kind="growing-library";
     const paint=(count)=>{
@@ -1408,7 +1609,7 @@ class PrivateLibrary extends HTMLElement {
       dialog.querySelectorAll("[data-growth-preview]").forEach(button=>{button.setAttribute("aria-pressed",String(Number(button.dataset.growthPreview)===count));});
     };
     dialog.querySelectorAll("[data-growth-preview]").forEach(button=>button.onclick=()=>paint(Number(button.dataset.growthPreview)));
-    dialog.querySelector("#growthReal").onclick=()=>paint(this.state?.books?.length||0);
+    dialog.querySelector("#growthReal").onclick=()=>paint(this.inventoryBooks().length);
     paint(realCount);
   }
 
@@ -1424,22 +1625,17 @@ class PrivateLibrary extends HTMLElement {
     this.$("bulk").disabled=!this.selected.size;
   }
 
-  renderList() {
+  renderDashboardCards(inventory = this.inventoryBooks()) {
     if (!this.state) return;
-    const books = this.visible();
-    const total = this.state.books.length;
-    const rated = this.state.books.filter(b => Number(b.rating)>0).length;
-    const special = this.state.books.filter(b => /fairyloot|smut|special|exclusive|locked library|page & wick|everheart/i.test([b.collection,b.edition].join(" "))).length;
-    const read = this.state.books.filter(b => ["gelesen","completed","finished","read","abgeschlossen"].includes(norm(b.status))).length;
-    const unread=this.state.books.filter(isUnread).length;
-    const reading=this.state.books.filter(isReading).length;
-    const thisYear=this.state.books.filter(b=>isRead(b)&&String(b.read_at||"").startsWith(String(this.readPeriod.year)+"-")).length;
-    const subscriptions = Object.values(this.state.purchases?.subscriptions || {});
-    const orders = Object.values(this.state.purchases?.orders || {});
-    const purchaseView = (kind, initialGroup) => this.run(async () => {
-      await this.refresh();
-      showPurchases(this, kind, initialGroup);
-    });
+    const total = inventory.length;
+    const rated = inventory.filter(b => Number(b.rating)>0).length;
+    const special = inventory.filter(b => /fairyloot|smut|special|exclusive|locked library|page & wick|everheart/i.test([b.collection,b.edition].join(" "))).length;
+    const read = inventory.filter(b => ["gelesen","completed","finished","read","abgeschlossen"].includes(norm(b.status))).length;
+    const unread=inventory.filter(isUnread).length;
+    const reading=inventory.filter(isReading).length;
+    const thisYear=this.nonWishlistBooks().filter(b=>isRead(b)&&String(b.read_at||"").startsWith(String(new Date().getFullYear())+"-")).length;
+    const counts = this.purchaseCardCounts(this.purchaseData());
+    const purchaseView = (kind, initialGroup) => showPurchases(this, kind, initialGroup);
     const stats = [
       {value:total, label:"Bücher", icon:"layers", filter:""},
       {value:rated, label:"Bewertet", icon:"star", filter:"rated"},
@@ -1449,14 +1645,13 @@ class PrivateLibrary extends HTMLElement {
       {value:reading, label:"Lese ich", icon:"books", filter:"reading"},
       {value:thisYear, label:"Dieses Jahr gelesen", icon:"clock", open:() => this.showStatisticsDialog()},
       {value:this.randomCount, label:"Zufall", icon:"dice", open:() => this.rollRandom()},
-      {value:subscriptions.filter(item => item.status === "active").length, label:"Buch-Abos", icon:"box",
+      {value:counts["Buch-Abos"], label:"Buch-Abos", icon:"box",
         open:() => purchaseView("subscriptions")},
-      {value:orders.filter(item => ["ordered","processing","shipped"].includes(item.status)).length,
-        label:"Vorbestellungen", icon:"package", open:() => purchaseView("orders")},
-      {value:subscriptions.filter(item => item.status === "waiting").length, label:"Wartelisten", icon:"clock",
+      {value:counts["Vorbestellungen"], label:"Vorbestellungen", icon:"package", open:() => purchaseView("orders")},
+      {value:counts["Wartelisten"], label:"Wartelisten", icon:"clock",
         open:() => purchaseView("subscriptions", "waiting")},
-      {value:Object.keys(this.state.purchases?.wishlist || {}).length,label:"Wunschliste",icon:"star",
-        open:() => this.run(async () => {await this.refresh();showWishlist(this);})},
+      {value:counts["Wunschliste"],label:"Wunschliste",icon:"star",
+        open:() => showWishlist(this)},
     ];
     const cards = stats.sort((a,b) => this.statsOrder.indexOf(a.label) - this.statsOrder.indexOf(b.label));
     const visibleCards = this.statsEditing ? cards : cards.filter(({label}) => this.statsVisible[label] !== false);
@@ -1505,10 +1700,20 @@ class PrivateLibrary extends HTMLElement {
         });
       });
     }
+  }
+
+  renderList() {
+    if (!this.state) return;
+    const books = this.visible();
+    const inventory = this.inventoryBooks();
+    const total = inventory.length;
+    this.renderDashboardCards(inventory);
     this.renderReadStatistics();
     this.renderLocationFilters();
     const countLabel = uiLocale() === "de-DE" ? `${books.length} von ${total} Büchern` : `${books.length} of ${total} books`;
-    this.$("count").textContent = countLabel + (this.randomIds ? " · " + tr("Zufallsauswahl (ungelesen bevorzugt)") : "");
+    this.$("count").textContent = (this.filter === "disposed"
+      ? `${books.length} · ${tr("Verkauft oder verschenkt")}`
+      : countLabel) + (this.randomIds ? " · " + tr("Zufallsauswahl (ungelesen bevorzugt)") : "");
     const filterTotal=[this.query,this.searchField,this.filter,...Object.values(this.locationFilter),this.formatFilter].filter(Boolean).length;
     this.$("filterCount").textContent=filterTotal?`(${filterTotal})`:"";
     const filterLabels=[];
@@ -1549,6 +1754,7 @@ class PrivateLibrary extends HTMLElement {
     list.className = (shelf ? "alternative-shelf" : this.layout === "grid" ? "cover-grid" : "book-list") + (this.booksSelectionMode ? " books-selecting" : "");
     list.replaceChildren();
     if (!books.length) {list.innerHTML = markup('<p class="empty">Hier sind noch keine passenden Bücher. Passe deine Suche oder Filter an.</p>');return;}
+    const purchaseData = this.purchaseData();
     const groups = shelf ? shelfGroups(books) : [{books}];
     let group;
     for (const entry of groups) {
@@ -1574,12 +1780,13 @@ class PrivateLibrary extends HTMLElement {
         }
         const card = document.createElement("article");card.className="book-tile";
         card.classList.toggle("books-selecting",this.booksSelectionMode);
+        const source = purchaseSourceLabel(purchaseData, book.purchase_source);
         card.innerHTML = localizeHtml`<label class="select-check"><input type="checkbox" data-book-id="${esc(book.id)}" aria-label="${esc(book.title)} auswählen" ${this.selected.has(book.id)?"checked":""}></label>
           <button class="book-cover" aria-label="${esc(book.title)} ansehen">${image(book) || markup('<span class="cover-placeholder">▤<small>Kein Cover</small></span>')}</button>
           <div class="book-meta"><button class="book-title">${esc(book.title)}</button><p>${esc(book.author || "Unbekannte Autor:in")}</p>
           ${[book.series, book.volume !== undefined && book.volume !== null && String(book.volume).trim() !== "" ? `Band ${book.volume}` : ""].filter(value => String(value || "").trim()).length ? localizeHtml`<div class="book-series-line">${[book.series, book.volume !== undefined && book.volume !== null && String(book.volume).trim() !== "" ? `Band ${book.volume}` : ""].filter(value => String(value || "").trim()).map(esc).join(" · ")}</div>` : ""}
           <div class="book-extras">${book.collection ? localizeHtml`<span class="collection-pill">${esc(book.collection)}</span>` : ""}${book.room ? localizeHtml`<span class="location-tag">⌖ ${esc(book.room)}</span>` : ""}</div>
-          ${stars(book.rating)}</div>
+          ${stars(book.rating)}${source ? `<small class="book-purchase-source">${esc(source)}</small>` : ""}</div>
           <dl class="list-location" aria-label="Standort"><div><dt>Zimmer</dt><dd>${esc(book.room || "–")}</dd></div><div><dt>Regal</dt><dd>${esc(book.bookcase || "–")}</dd></div><div><dt>Fach</dt><dd>${esc(book.shelf || "–")}</dd></div></dl>`;
         if (shelf && shelfMode !== "cover") {
           const face = shelfFace(book, shelfMode, image);
@@ -1595,11 +1802,14 @@ class PrivateLibrary extends HTMLElement {
         card.tabIndex=0;
         card.setAttribute("role","button");
         card.setAttribute("aria-label",`${book.title} öffnen`);
+        card.addEventListener("pointerdown",()=>{card.dataset.pointerFocus="";});
         card.addEventListener("click",event=>{
           if(event.target.closest(".select-check"))return;
+          if(event.detail)card.dataset.pointerFocus="";
           activateBook();
         });
         card.addEventListener("keydown",event=>{
+          delete card.dataset.pointerFocus;
           if(event.target!==card)return;
           if(event.key==="Enter"||event.key===" "){event.preventDefault();activateBook();}
         });
@@ -1646,7 +1856,7 @@ class PrivateLibrary extends HTMLElement {
       {id:"reading",label:"Lesedaten",keys:[]},
       {id:"edition",label:"Identifikatoren",keys:[]},
       {id:"publication",label:"Veröffentlichung & Identifikatoren",keys:["publisher","language","published","pages","isbn","asin"]},
-      {id:"other",label:"Weitere Angaben",keys:["subtitle","series","volume","tags","work","notes","borrower","due","read_started","read_at","purchase_price","purchase_date"]}
+      {id:"other",label:"Weitere Angaben",keys:["subtitle","series","volume","tags","work","notes","borrower","due","read_started","read_at","purchase_price","purchase_date","purchase_source"]}
     ];
   }
   detailOrder() {
@@ -1718,7 +1928,8 @@ class PrivateLibrary extends HTMLElement {
     const groups=this.detailGroups();
     const ordered=this.detailOrder().map(key=>groups.find(group=>group.id===key)).filter(Boolean);
     const icons={location:"pin",reading:"books",edition:"layers",publication:"clock",other:"tag"};
-    const displayedValue=(key,value)=>key==="purchase_price"?formatPurchasePrice(value):key==="published"?publicationLabel(value):key==="language"?this.languageLabel(value):key==="rating"?`${value} von 5 Sternen`:String(value);
+    const purchaseData = this.purchaseData();
+    const displayedValue=(key,value)=>key==="purchase_source"?purchaseSourceLabel(purchaseData, value):key==="purchase_price"?formatPurchasePrice(value, book.purchase_currency):key==="published"?publicationLabel(value):key==="language"?this.languageLabel(value):key==="rating"?`${value} von 5 Sternen`:String(value);
     const groupHtml=ordered.filter(group=>visibility["group_"+group.id]!==false).map(group=>{
       const items=group.keys.filter(key=>book[key]!==undefined&&book[key]!==null&&String(book[key]).trim()!==""&&visibility[key]!==false);
       if(!items.length)return "";
@@ -1738,11 +1949,11 @@ class PrivateLibrary extends HTMLElement {
     const status=book.status?localizeHtml`<span class="detail-read-pill ${isRead(book)?"status-read":isUnread(book)?"status-unread":"status-other"}">${esc(tr(book.status))}</span>`:"";
     const dialog=this.modal("Buchinformationen",localizeHtml`<div class="detail-page">
       <section class="detail-hero"><div class="detail-cover-wrap"><div class="detail-cover">${image(book)||markup('<span class="cover-placeholder">▤<small>Kein Cover</small></span>')}</div>${status}</div>
-      <div class="detail-hero-copy"><div class="detail-hero-main"><div class="detail-eyebrow">DEINE BIBLIOTHEK</div><h3 class="detail-book-title">${esc(book.title||"Ohne Titel")}</h3><p class="detail-author">${esc(book.author||"")}</p>${stars(book.rating)}<div class="detail-tags">${chips}</div></div><div class="detail-timestamps">${timestamps}</div></div></section>
+      <div class="detail-hero-copy"><div class="detail-hero-main"><div class="detail-eyebrow">${book.status === "Wunschliste" ? tr("Wunschliste") : tr("DEINE BIBLIOTHEK")}</div><h3 class="detail-book-title">${esc(book.title||"Ohne Titel")}</h3><p class="detail-author">${esc(book.author||"")}</p>${stars(book.rating)}<div class="detail-tags">${chips}</div></div><div class="detail-timestamps">${timestamps}</div></div></section>
       <div class="detail-information">${groupHtml}
         ${disposition ? localizeHtml`<section class="detail-info-group"><h3>${tr(disposition)}</h3><dl class="detail-fields">
           <div><dt>Datum</dt><dd>${esc(timestampLabel(book.disposition_date))}</dd></div>
-          ${book.disposition === "sold" && book.sale_price ? localizeHtml`<div><dt>Verkaufspreis (EUR)</dt><dd>${formatPurchasePrice(book.sale_price)}</dd></div>` : ""}
+          ${book.disposition === "sold" && book.sale_price ? localizeHtml`<div><dt>Verkaufspreis</dt><dd>${formatPurchasePrice(book.sale_price, book.sale_currency)}</dd></div>` : ""}
         </dl></section>` : ""}</div></div>
       <div class="editor-toolbar detail-sticky detail-disposition-actions"><button id="detailEdit" class="primary">▣ &nbsp;Bearbeiten</button><button type="button" data-detail-close>Schließen</button><button type="button" id="detailDisposition">Verkauft/Verschenkt</button><button id="detailDelete" class="danger">Buch löschen</button></div>`);
     dialog.dataset.kind="book-detail";
@@ -1753,6 +1964,11 @@ class PrivateLibrary extends HTMLElement {
     dialog.querySelector("#detailDelete").onclick=()=>this.deleteBook(book.id);
   }
 
+  currencyOptions(value) {
+    return [["EUR","€"],["USD","$"]].map(([code, symbol]) =>
+      `<option value="${code}" ${(value || "EUR") === code ? "selected" : ""}>${code} (${symbol})</option>`).join("");
+  }
+
   showBookDisposition(book) {
     const status = book.disposition || "sold";
     const today = new Intl.DateTimeFormat("sv-SE", {timeZone:this.api?.config?.time_zone}).format(new Date());
@@ -1761,15 +1977,16 @@ class PrivateLibrary extends HTMLElement {
         <label>Status<select name="disposition">${Object.entries({sold:"Verkauft",gifted:"Verschenkt","":"Im Bestand"}).map(([key,label]) =>
           `<option value="${key}" ${key === status ? "selected" : ""}>${esc(tr(label))}</option>`).join("")}</select></label>
         <label>Datum<input name="disposition_date" type="date" value="${esc(book.disposition_date || today)}"></label>
-        <label>Verkaufspreis (EUR)<input name="sale_price" type="number" min="0" max="9999999.99" step="0.01" value="${esc(book.sale_price)}"></label>
+        <label>Verkaufspreis<input name="sale_price" type="number" min="0" max="9999999.99" step="0.01" value="${esc(book.sale_price)}"></label>
+        <label>Währung<select name="sale_currency" data-native-select>${this.currencyOptions(book.sale_currency)}</select></label>
         <div class="editor-toolbar"><button class="primary">Speichern</button><button type="button" data-disposition-back>Zurück</button></div>
       </form></div>`);
     const form = dialog.querySelector("form");
-    const {disposition, disposition_date:date, sale_price:price} = form.elements;
+    const {disposition, disposition_date:date, sale_price:price, sale_currency:currency} = form.elements;
     const sync = () => {
       date.closest("label").hidden = date.disabled = !disposition.value;
       date.required = Boolean(disposition.value);
-      price.closest("label").hidden = price.disabled = disposition.value !== "sold";
+      price.closest("label").hidden = currency.closest("label").hidden = price.disabled = currency.disabled = disposition.value !== "sold";
     };
     sync();
     disposition.onchange=sync;
@@ -1778,7 +1995,9 @@ class PrivateLibrary extends HTMLElement {
       event.preventDefault();
       this.localAction(dialog, async () => {
         const updated = {...book, disposition:disposition.value, disposition_date:date.disabled ? "" : date.value,
-          sale_price:price.disabled || !price.value ? "" : price.valueAsNumber.toFixed(2)};
+          sale_price:price.disabled || !price.value ? "" : price.valueAsNumber.toFixed(2),
+          sale_currency:currency.disabled ? "" : currency.value,
+          ...(disposition.value ? {room:"", bookcase:"", shelf:""} : {})};
         await this.save(this.state.books.map(item => item.id === book.id ? updated : item),this.state.ignored,[book.id]);
         this.showDetail(book.id);
       })();
@@ -1922,7 +2141,7 @@ class PrivateLibrary extends HTMLElement {
   showEditor(book, scanImmediately = false, lookupIsbn = "") {
     if (!this.state) return;
     const draft = {...book};
-    if(!["Ungelesen","Lese ich","Gelesen","Abgebrochen"].includes(draft.status)) draft.status="Ungelesen";
+    if(!["Ungelesen","Lese ich","Gelesen","Abgebrochen","Wunschliste"].includes(draft.status)) draft.status="Ungelesen";
     this.editor = draft;
     let deliberatelySeparate = false;
     let scannedIsbn = "";
@@ -1932,7 +2151,7 @@ class PrivateLibrary extends HTMLElement {
     const rows = Object.entries(editorFields).filter(([key]) => !["cover","created_at","updated_at"].includes(key)).map(([key,label]) => {
       const value = esc(draft[key]);
       const options = {
-        status:["Ungelesen","Lese ich","Gelesen","Abgebrochen"],
+        status:["Ungelesen","Lese ich","Gelesen","Abgebrochen","Wunschliste"],
         format:["","Hardcover","Paperback","Taschenbuch","eBook","Hörbuch","Sonstiges"]
       }[key];
       const emptyOptionLabel = {status:"—", format:"—"}[key] || "Bitte wählen";
@@ -1968,7 +2187,9 @@ class PrivateLibrary extends HTMLElement {
           <button type="button" class="rating-clear" aria-label="Bewertung entfernen">✕</button>
         </div>`;
       } else if (key === "purchase_source") {
-        input = localizeHtml`<select name="purchase_source">${purchaseSources(this.state.purchases, draft.purchase_source)}</select>`;
+        input = localizeHtml`<select name="purchase_source">${purchaseSources(this.purchaseData(), draft.purchase_source)}</select>`;
+      } else if (key === "purchase_currency") {
+        input = localizeHtml`<select name="purchase_currency" data-native-select>${this.currencyOptions(draft.purchase_currency)}</select>`;
       } else if (key === "purchase_price") {
         input = localizeHtml`<input name="purchase_price" type="number" min="0" max="9999999.99" step="0.01" value="${value}">`;
       } else if (["spine_url","edge_url"].includes(key)) {
@@ -1999,7 +2220,7 @@ class PrivateLibrary extends HTMLElement {
       ["location","Standort","Zimmer, Regal und Fach – bestehende Werte auswählen oder eigene eingeben",["room","bookcase","shelf"]],
       ["edition","Ausgabe & Identifikatoren","Format, Sonderausgabe und Katalogdaten",["format","edition","collection","isbn","asin","publisher","published","pages","language"]],
       ["reading","Lesestatus & Bewertung","Lesestatus, Lesedatum und Sterne",["status","read_started","read_at","rating"]],
-      ["purchase","Kauf","Kaufpreis, Datum und Zuordnung",["purchase_price","purchase_date","purchase_source"]],
+      ["purchase","Kauf","Kaufpreis, Datum und Zuordnung",["purchase_price","purchase_currency","purchase_date","purchase_source"]],
       ["additional","Weitere Angaben","Tags, Notizen und Ausleihdaten",["tags","notes","borrower","due","cover_url","work"]]
     ];
     const sections=new Map();
@@ -2021,7 +2242,7 @@ class PrivateLibrary extends HTMLElement {
     const purchasePrice = formSections.elements.purchase_price;
     const purchaseDate = formSections.elements.purchase_date;
     const showPurchaseFields = () => {
-      purchasePrice.disabled = purchaseDate.disabled = Boolean(purchaseSource.value);
+      purchasePrice.disabled = purchaseDate.disabled = formSections.elements.purchase_currency.disabled = Boolean(purchaseSource.value);
     };
     purchaseSource.onchange = showPurchaseFields;
     showPurchaseFields();
@@ -2089,8 +2310,8 @@ class PrivateLibrary extends HTMLElement {
     const shelfImages = document.createElement("div");
     shelfImages.className = "editor-shelf-images";
     shelfImages.innerHTML = [["spine","Buchrücken"],["edge","Farbschnitt"]].map(([mode, label]) => localizeHtml`
-      <section data-shelf-image="${mode}">
-        <h4>${esc(tr(label))}</h4>
+      <details data-shelf-image="${mode}">
+        <summary>${esc(tr(label))}</summary>
         <div class="editor-shelf-image-body">
           <div class="editor-shelf-preview" aria-hidden="true"></div>
           <div class="cover-actions">
@@ -2099,11 +2320,15 @@ class PrivateLibrary extends HTMLElement {
             <button type="button" data-shelf-remove>Eigenes Bild entfernen</button>
           </div>
         </div>
-      </section>`).join("");
+      </details>`).join("");
     for (const section of shelfImages.children) {
       const field = formSections.elements[section.dataset.shelfImage + "_url"];
       section.append(field.closest("label"));
     }
+    shelfImages.addEventListener("invalid", event => {
+      const area = event.target.closest("details");
+      if (area) area.open = true;
+    }, true);
     coverSection.append(coverFields, shelfImages);formSections.prepend(coverSection);
     formSections.classList.add("editor-form");
     // Location fields have an existing dropdown plus free-text input.

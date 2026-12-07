@@ -20,6 +20,10 @@ Private Library adds a shared book collection, book calendar and reading tracker
 
 *The book room in the integration grows with your collection.*
 
+## What's new in v1.2.0
+
+[Feature guide with live screenshots (German)](docs/funktionen.md) · [Changelog](CHANGELOG.md#v120)
+
 ## What's new in v1.1.0
 
 ### Book subscriptions and waitlists

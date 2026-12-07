@@ -20,6 +20,10 @@
 
 *Das Bücherzimmer ist Teil der Integration und wächst mit der Sammlung.*
 
+## Neu in v1.2.0
+
+[Funktionsanleitung mit Live-Screenshots](docs/funktionen.md) · [Änderungsverlauf](CHANGELOG.md#v120)
+
 ## Neu in v1.1.0
 
 ### Buch-Abos und Wartelisten

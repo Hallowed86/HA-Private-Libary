@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {purchasingTotals, purchaseStatistics, skipUsage, usedSkips} from "../custom_components/private_library/www/purchases.js";
+import {purchasingTotals, purchaseStatistics, ordersWithCalendar, purchaseSourceLabel, skipUsage, usedSkips} from "../custom_components/private_library/www/purchases.js";
 import {shelfGroups} from "../custom_components/private_library/www/shelf.js";
 import {completedInPeriod, pagesPerDay, yearToDateAverage} from "../custom_components/private_library/www/reading-summary.js";
-import {setLanguage} from "../custom_components/private_library/www/i18n.js?v=1.1.0";
+import {setLanguage} from "../custom_components/private_library/www/i18n.js?v=1.2.0";
 
 test("linked purchases are counted once and assigned by their relevant date", () => {
   const purchase = {purchase_price:"18.95", purchase_date:"2026-02-14"};
@@ -73,4 +73,34 @@ test("year-to-date uses elapsed calendar days, including leap day and today", ()
     {mode:"audio",log:{d:{date:"2024-02-29",pages:200}}}]);
   assert.deepEqual(yearToDateAverage([...daily].map(([date,pages])=>({date,pages})), "2024-02-29"),
     {pages:120,elapsedDays:60,average:2});
+});
+
+test("calendar orders supplement the overview without duplicating a unique purchase", () => {
+  const orders = {o1:{id:"o1",title:"Atlas",status:"shipped",price:"23.45"}};
+  const pending = {kind:"box",ordered:true,arrived_on:""};
+  const events = [{...pending,id:"a",title:" atlas "},{...pending,id:"b",title:"Wolken"},
+    {...pending,id:"c",title:"Bibliothek",arrived_on:"2026-03-11"},{...pending,id:"d",title:"Archiv",ordered:false}];
+  const combined = ordersWithCalendar(orders, events);
+  assert.deepEqual(Object.keys(combined), ["o1","calendar:b","calendar:c"]);
+  assert.equal(combined.o1.price, "23.45");
+  assert.equal(combined.o1.calendarEventId, "a");
+  assert.equal(combined["calendar:b"].status, "ordered");
+  assert.equal(combined["calendar:c"].status, "delivered");
+  assert.equal(purchaseSourceLabel({orders:combined}, "order:calendar:b"), "Vorbestellung · Wolken");
+  assert.equal(ordersWithCalendar(orders, [events[0], {...events[0], arrived_on:"2026-03-11",id:"other"}]).o1.status, "shipped");
+});
+
+test("USD spending, payments and sale proceeds stay separate from legacy EUR", () => {
+  const books = [{purchase_date:"2026-03-01",purchase_price:"10.25"},
+    {purchase_date:"2026-03-01",purchase_price:"3.75",purchase_currency:"USD",disposition:"sold",
+      disposition_date:"2026-03-02",sale_price:"1.25",sale_currency:"USD"}];
+  const purchases = {orders:{a:{ordered:"2026-03-01",price:"7.00",currency:"USD",status:"ordered"}},
+    subscriptions:{s:{status:"active",currency:"USD",months:{
+      "2026-02":{decision:"keep",price:"2.00",paid:"2026-03-01"},
+      "2026-03":{decision:"keep",price:"4.00",currency:"USD",paid:"2026-03-01"}
+    }}}};
+  assert.deepEqual(purchasingTotals(books,purchases,2026,"EUR")[2],
+    {books:1025,orders:0,subscriptions:200,revenue:0,skip:0,keep:1,sold:0});
+  assert.deepEqual(purchasingTotals(books,purchases,2026,"USD")[2],
+    {books:375,orders:700,subscriptions:400,revenue:125,skip:0,keep:1,sold:0});
 });

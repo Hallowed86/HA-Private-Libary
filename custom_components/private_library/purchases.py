@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 ORDER_STATUSES = {"ordered", "processing", "shipped", "delivered", "cancelled"}
 SUBSCRIPTION_STATUSES = {"active", "waiting", "cancelled"}
 DECISIONS = {"skip", "keep", "sold"}
+SUBSCRIPTION_INTERVALS = {"monthly", "bimonthly", "quarterly"}
 
 
 def iso_day(value):
@@ -33,6 +34,19 @@ def price(value):
     return value
 
 
+def currency(record, key="currency"):
+    return choice(record, key, {"EUR", "USD"}) if record.get(key) else "EUR"
+
+
+def month_field(record, key):
+    value = field(record, key)
+    if value:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}", value):
+            raise ValueError(key)
+        iso_day(value + "-01")
+    return value
+
+
 def choice(record, key, choices):
     value = field(record, key)
     if value not in choices:
@@ -51,7 +65,8 @@ def dates(record, *keys):
 def normalized_purchase(record, kind):
     if kind == "wishlist":
         item = {"id":identifier(record["id"]), "title":field(record,"title"),
-                "author":field(record,"author"), "notes":field(record,"notes",4000)}
+                "author":field(record,"author"), "isbn":field(record,"isbn",32),
+                "asin":field(record,"asin",32), "notes":field(record,"notes",4000)}
         if not item["title"]:
             raise ValueError("title")
         return item
@@ -60,6 +75,7 @@ def normalized_purchase(record, kind):
         "title": field(record, "title"),
         "status": choice(record, "status", ORDER_STATUSES if kind == "orders" else SUBSCRIPTION_STATUSES),
         "price": price(field(record, "price")),
+        "currency": currency(record),
         "notes": field(record, "notes", 4000),
     }
     if not item["title"]:
@@ -85,10 +101,9 @@ def normalized_purchase(record, kind):
         ]
     else:
         item.update(dates(record, "joined"))
-        invitation = field(record, "expected_invitation")
-        if invitation:
-            iso_day(invitation + "-01")
-        item["expected_invitation"] = invitation
+        item["expected_invitation"] = month_field(record, "expected_invitation")
+        item["started"] = month_field(record, "started")
+        item["interval"] = choice(record, "interval", SUBSCRIPTION_INTERVALS) if "interval" in record else "monthly"
         for key, maximum in (("skip_limit", 12), ("consecutive_limit", 12), ("deadline", 31)):
             raw = field(record, key)
             minimum = 1 if key == "deadline" else 0
@@ -106,6 +121,7 @@ def normalized_purchase(record, kind):
             item["months"][month] = {
                 "decision": choice(decision, "decision", DECISIONS),
                 "price": price(field(decision, "price")),
+                "currency": currency(decision),
                 **dates(decision, "paid"),
             }
     return item

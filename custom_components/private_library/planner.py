@@ -83,6 +83,19 @@ def book_pages(book):
         return 0
 
 
+def sync_entry_pages(entry, pages):
+    """Keep reading logs intact when the linked edition's length changes."""
+    if not pages or (
+        pages == entry.get("inventory_pages")
+        and (entry.get("mode") == "audio" or pages == entry["pages"])
+    ):
+        return entry
+    updated = entry | {"pages": pages, "inventory_pages": pages}
+    if finished(entry):
+        updated["completed"] = True
+    return updated
+
+
 def reminder_devices(pref):
     return pref.get("devices", [pref["device"]] if pref.get("device") else [])
 
@@ -160,8 +173,13 @@ class PlannerView(HomeAssistantView):
             self.state = await self.save_synced(self.state)
 
     async def save_synced(self, state):
-        reading = {book["id"]:book for book in self.inventory.state["books"] if book.get("status") == "Lese ich"}
+        books = {book["id"]:book for book in self.inventory.state["books"]}
+        reading = {key:book for key, book in books.items() if book.get("status") == "Lese ich"}
         entries = state["entries"].copy()
+        for entry_id, entry in entries.items():
+            book = books.get(entry["book_id"]) if entry["source"] == "owned" else None
+            if book:
+                entries[entry_id] = sync_entry_pages(entry, book_pages(book))
         excluded = set(state.get("excluded_reading", [])) & reading.keys()
         tracked = {e["book_id"] for e in entries.values() if e["source"] == "owned"}
         for book_id in reading.keys() - excluded - tracked:
@@ -169,7 +187,7 @@ class PlannerView(HomeAssistantView):
             entry_id = "inventory:" + book_id
             entries[entry_id] = dict(id=entry_id, book_id=book_id, source="owned", title=book["title"],
                                      mode="audio" if book.get("format") == "Hörbuch" else "read",
-                                     pages=book_pages(book), duration=0, position=0, log={})
+                                     pages=book_pages(book), inventory_pages=book_pages(book), duration=0, position=0, log={})
         updated = state | {"entries": entries, "excluded_reading": sorted(excluded)}
         if updated != self.state:
             await self.store.async_save(updated)
@@ -186,7 +204,7 @@ class PlannerView(HomeAssistantView):
         async with inventory.lock:
             books = inventory.state["books"]
             book = next((book for book in books if book["id"] == entry["book_id"]), None)
-            if book is None or book.get("status") == status:
+            if book is None or book.get("status") in (status, "Wunschliste"):
                 return
             updated = book | {"status":status, "updated_at":datetime.now(timezone.utc).isoformat(timespec="seconds")}
             if finished_day and not book.get("read_at"):
@@ -258,7 +276,7 @@ class PlannerView(HomeAssistantView):
             title = text(value["title"], required=source == "borrowed")
             if source == "owned":
                 book = next((b for b in self.inventory.state["books"] if b["id"] == book_id), None)
-                if not book:
+                if not book or book.get("status") == "Wunschliste":
                     raise ValueError("Das Buch ist nicht mehr im Bestand.")
                 title = book["title"]
                 if any(e["source"]=="owned" and e["book_id"]==book_id and not finished(e) for e in entries.values()):
@@ -270,7 +288,7 @@ class PlannerView(HomeAssistantView):
                                      book_id=book_id if source=="owned" else "",
                                      library=text(value.get("library", "")) if source=="borrowed" else "",
                                      pages=pages, duration=duration, position=position, log={},
-                                     **self.loan_dates(value) if source=="borrowed" else {})
+                                     **(self.loan_dates(value) if source=="borrowed" else {"inventory_pages":book_pages(book)}))
         elif action == "remove_entry":
             removed = entries.pop(entry_id, None)
             if removed and removed["source"] == "owned":
