@@ -1,19 +1,17 @@
-name: Validate
+name: HACS validation
+
 on:
   push:
   pull_request:
   workflow_dispatch:
-permissions:
-  contents: read
+
+permissions: {}
+
 jobs:
   hacs:
     runs-on: ubuntu-latest
     steps:
-      - uses: hacs/action@main
+      - name: Validate integration
+        uses: hacs/action@main
         with:
           category: integration
-  hassfest:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: home-assistant/actions/hassfest@master
