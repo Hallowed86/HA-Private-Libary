@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {purchasingTotals, purchaseStatistics, ordersWithCalendar, purchaseSourceLabel, skipUsage, usedSkips} from "../custom_components/private_library/www/purchases.js";
+import {purchasingTotals, purchaseStatistics, calendarEventsForOrders, ordersWithCalendar, sortOrders, purchaseSourceLabel, skipUsage, usedSkips} from "../custom_components/private_library/www/purchases.js";
 import {shelfGroups} from "../custom_components/private_library/www/shelf.js";
-import {completedInPeriod, pagesPerDay, yearToDateAverage} from "../custom_components/private_library/www/reading-summary.js";
-import {setLanguage} from "../custom_components/private_library/www/i18n.js?v=1.2.0";
+import {completedInPeriod, pagesPerDay, readingStreaks, yearToDateAverage} from "../custom_components/private_library/www/reading-summary.js";
+import {setLanguage} from "../custom_components/private_library/www/i18n.js?v=1.3.6";
 
 test("linked purchases are counted once and assigned by their relevant date", () => {
   const purchase = {purchase_price:"18.95", purchase_date:"2026-02-14"};
@@ -103,4 +103,48 @@ test("USD spending, payments and sale proceeds stay separate from legacy EUR", (
     {books:1025,orders:0,subscriptions:200,revenue:0,skip:0,keep:1,sold:0});
   assert.deepEqual(purchasingTotals(books,purchases,2026,"USD")[2],
     {books:375,orders:700,subscriptions:400,revenue:125,skip:0,keep:1,sold:0});
+});
+
+test("standalone preorder delivery spans months and an edited order keeps its identity", () => {
+  const orders = {legacy:{id:"legacy",title:"Atlas",status:"shipped",price:"23.45",
+    ordered:"2024-01-18",delivery_from:"2024-02",delivery_to:"2024-03",
+    notes:"Keep the notes",history:[{status:"shipped"}]}};
+  const virtual = calendarEventsForOrders(orders, {})["purchase:legacy"];
+  assert.equal(virtual.delivery_start,"2024-02-01");
+  assert.equal(virtual.delivery_end,"2024-03-31");
+  const event = {...virtual,id:"event",title:"Atlas II",price:"26.10",
+    delivery_start:"2024-03-06",order_status:"delivered",arrived_on:"2024-03-08",
+    order_history:[{status:"delivered"}]};
+  const combined = ordersWithCalendar(orders,[event]);
+  assert.deepEqual(Object.keys(combined),["legacy"]);
+  assert.equal(combined.legacy.title,"Atlas II");
+  assert.equal(combined.legacy.notes,"Keep the notes");
+  assert.equal(combined.legacy.status,"delivered");
+  assert.deepEqual(combined.legacy.history.map(item=>item.status),["shipped","delivered"]);
+  assert.equal(calendarEventsForOrders(orders,{event}).event.delivery_start,"2024-03-06");
+});
+
+test("preorder sorting keeps records with missing dates at the end", () => {
+  const orders = [
+    {title:"Atlas",ordered:"2026-03-01"},
+    {title:"Wolke",ordered:"2026-03-05",delivery_from:"2027-01"},
+    {title:"Sonne",delivery_from:"2026-12"}
+  ];
+  const titles = sort => sortOrders(orders,sort).map(order=>order.title);
+  assert.deepEqual(titles("title"),["Atlas","Sonne","Wolke"]);
+  assert.deepEqual(titles("delivery"),["Sonne","Wolke","Atlas"]);
+  assert.deepEqual(titles("order"),["Wolke","Atlas","Sonne"]);
+});
+
+test("audio contributes to pixels and a rounded zero still keeps a streak alive", () => {
+  const entries = [
+    {source:"owned",mode:"read",log:{a:{date:"2024-02-28",pages:50},b:{date:"2024-02-29",pages:10}}},
+    {source:"borrowed",mode:"audio",log:{c:{date:"2024-02-29",pages:67},d:{date:"2024-03-01",pages:0,position:30},
+      e:{date:"2024-03-07",pages:10}}}
+  ];
+  assert.equal(pagesPerDay(entries,true).get("2024-02-29"),77);
+  assert.equal(pagesPerDay(entries).get("2024-02-29"),10);
+  const run = {start:"2024-02-28",end:"2024-03-01",days:3};
+  assert.deepEqual(readingStreaks(entries,"2024-03-02"),{current:run,longest:run,past:[]});
+  assert.deepEqual(readingStreaks(entries,"2024-03-03"),{current:null,longest:run,past:[run]});
 });

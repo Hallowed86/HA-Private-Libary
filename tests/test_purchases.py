@@ -11,7 +11,7 @@ COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "private
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location(name, COMPONENT / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"private_library_test.{name}", COMPONENT / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -37,9 +37,66 @@ events = ModuleType("homeassistant.helpers.event")
 events.async_track_time_interval = lambda *args: None
 storage = ModuleType("homeassistant.helpers.storage")
 storage.Store = object
-with patch.dict(sys.modules, {"homeassistant.components.http":http, "homeassistant.core":core,
+with patch.dict(sys.modules, {"private_library_test.purchases": purchases,
+                              "homeassistant.components.http":http, "homeassistant.core":core,
                               "homeassistant.helpers.event":events, "homeassistant.helpers.storage":storage}):
     planner = load("planner")
+
+
+class CalendarOrderTests(unittest.TestCase):
+    def test_calendar_preorder_preserves_price_and_status_history_without_launch_date(self):
+        inventory = SimpleNamespace(state={"books": [], "purchases": {"orders": {"legacy": {}}}})
+        view = planner.PlannerView(None, None, {"events": {}}, inventory)
+        value = {"action": "event", "id": "event", "kind": "box", "title": "Atlas",
+                 "recipients": "both", "ordered": True, "order_id": "legacy", "price": "27.50",
+                 "currency": "USD", "ordered_on": "2026-02-01", "delivery_start": "2026-03-01"}
+        view.state = view.apply(value)
+        event = view.state["events"]["event"]
+        self.assertEqual((event["date"], event["ordered_on"], event["price"], event["currency"]),
+                         ("", "2026-02-01", "27.50", "USD"))
+        with self.assertRaises(ValueError):
+            view.apply(value | {"id": "duplicate"})
+        event = view.apply(value | {"order_status": "delivered", "arrived_on": "2026-03-17"})["events"]["event"]
+        self.assertEqual(event["arrived_on"], "2026-03-17")
+        self.assertEqual([item["status"] for item in event["order_history"]], ["ordered", "delivered"])
+
+
+class LoanCoverTests(unittest.TestCase):
+    def test_return_removes_the_cover_and_retains_progress(self):
+        view = planner.PlannerView(None, None, {"entries": {}}, None)
+        image = "data:image/png;base64,AAAA"
+        view.state = view.apply({"action":"add", "id":"a", "source":"borrowed", "mode":"read",
+                                 "title":"Testbuch", "pages":200, "position":10, "cover":image})
+        self.assertEqual(view.state["entries"]["a"]["cover"], image)
+        view.state = view.apply({"action":"progress", "id":"a", "log_id":"p",
+                                 "position":30, "date":"2026-12-10"})
+        view.state = view.apply({"action":"loan_dates", "id":"a", "returned_on":"2026-12-10"})
+        entry = view.state["entries"]["a"]
+        self.assertNotIn("cover", entry)
+        self.assertEqual(entry["log"]["p"]["pages"], 20)
+        with self.assertRaises(ValueError):
+            view.apply({"action":"loan_cover", "id":"a", "cover":image})
+
+
+class CompletionTests(unittest.TestCase):
+    def test_completion_and_legacy_backfill_record_only_the_remaining_pages(self):
+        entry = {"mode":"read", "pages":264, "duration":0, "position":189,
+                 "log":{"previous":{"date":"2026-12-09", "pages":30, "position":189}}}
+        finishing = {"action":"complete", "id":"a", "date":"2026-12-10"}
+        view = planner.PlannerView(None, None, {"entries":{"a":entry}}, None)
+        view.state = view.apply(finishing)
+        completed = view.state["entries"]["a"]
+        self.assertEqual(completed["log"]["completion:2026-12-10"],
+                         {"date":"2026-12-10", "pages":75, "position":264})
+        self.assertEqual(completed["log"]["previous"], entry["log"]["previous"])
+        self.assertEqual(view.apply(finishing | {"date":"2026-12-11"}), view.state)
+        self.assertEqual(planner.record_completion(entry | {"completed":True, "completed_on":"2026-12-10"}), completed)
+
+    def test_completion_preserves_fully_logged_and_converts_audio(self):
+        entry = {"mode":"audio", "pages":300, "duration":1200, "position":900,
+                 "completed":True, "completed_on":"2026-12-10", "log":{}}
+        self.assertEqual(planner.record_completion(entry)["log"]["completion:2026-12-10"]["pages"], 75)
+        self.assertEqual(planner.record_completion(entry | {"position":1200})["log"], {})
 
 
 class TrackerTests(unittest.TestCase):
