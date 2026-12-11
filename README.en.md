@@ -20,6 +20,14 @@ Private Library adds a shared book collection, book calendar and reading tracker
 
 *The book room in the integration grows with your collection.*
 
+## What's new in v1.3.6
+
+- Preorders and the book calendar share an editor. Filter by shipping status and sort by title, delivery date or order date. When a preorder arrives, create a prefilled book card or link an existing one.
+- The reading tracker shows audiobook progress in equivalent pages. Marking a title complete logs its remaining pages on the completion date.
+- Upload an optional cover for a borrowed title. The tracker and reading statistics show it until the return is recorded.
+- Reading in Pixels combines tracked reading and audiobook pages. Reading Streak shows the current, longest and past streaks. Statistics opens on the current month when the current year is available.
+- The styled dashboard appears before the collection loads. Shelf views fill the available width with books and build rows in batches.
+
 ## What's new in v1.2.0
 
 [Feature guide with live screenshots (German)](docs/funktionen.md) · [Changelog](CHANGELOG.md#v120)
@@ -53,7 +61,7 @@ Under **Reading tracker · Pages per day**, **Reading in pixels** displays track
 ### Selling, receiving and wishlisting books
 
 - Open a book and choose **Sold / gifted**. Record the status and date, plus optional sale proceeds in EUR. The book and its reading history stay in the library. Spending statistics show the proceeds and subtract them from spending in the month of sale.
-- In the **Book calendar**, edit an ordered preorder, check **Arrived** and enter its arrival date. The calendar marks the actual day it arrived. A count beside a symbol shows how many events of that type are on the day. Select the day to see all events.
+- In the **Book calendar**, edit an ordered preorder, set the shipping status to **Arrived** and enter its arrival date. The calendar marks the actual day it arrived. A count beside a symbol shows how many events of that type are on the day. Select the day to see all events.
 - Use the **Wishlist** dashboard card and **Add a book to the wishlist** to track titles, authors and notes. Wishlist entries stay separate from the owned collection.
 
 ### JSON backup

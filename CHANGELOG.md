@@ -1,5 +1,39 @@
 # Änderungsverlauf / Changelog
 
+## v1.3.6
+
+- Der Lesetracker verbucht beim Abschluss die übrigen Seiten am Abschlussdatum. Ältere Abschlüsse mit gespeichertem Datum werden einmalig ergänzt.
+
+## v1.3.5
+
+- Ausgeliehene Bücher und Hörbücher können ein Cover erhalten. Der Lesetracker und die Lesestatistik zeigen es bis zur Rückgabe. Beim Speichern des Rückgabedatums wird das Cover entfernt und der Fortschritt bleibt erhalten.
+
+## v1.3.4
+
+- Der Lesetracker zeigt bei Hörbüchern zusätzlich den in Seiten umgerechneten Fortschritt.
+- Beim Öffnen der Statistik ist der aktuelle Monat vorausgewählt, wenn das laufende Jahr zur Verfügung steht.
+
+## v1.3.3
+
+- Die Farbschnittansicht überspringt das Zeichnen weit entfernter Reihen in unterstützten Browsern. Farbige Platzhalter verwenden eine Vollfläche, und aufwendige Effekte beim Überfahren entfallen in dieser Ansicht.
+
+## v1.3.2
+
+- Beim Öffnen erscheint zuerst die gestaltete Oberfläche mit Dashboard-Kacheln. Der Buchbestand lädt danach.
+- Regalreihen werden in kleinen Blöcken aufgebaut und bleiben beim Scrollen sichtbar. Bilder laden weiterhin bei Bedarf.
+
+## v1.3.1
+
+- Kalender-Vorbestellungen mit Preis fließen auch bei fehlendem Bestelldatum in die Ausgabenstatistik ein, sofern ein Vorbestellungstermin vorliegt. Abbrechen aus der Vorbestellungskachel kehrt zur Kachelansicht zurück.
+- Die drei Regalansichten rendern beim Scrollen nur die nahen Reihen. Die Jahranzeige in der Lesestatistik verwendet auch bei einem einzelnen Jahr das gewohnte Auswahlfeld.
+
+## v1.3.0
+
+- Vorbestellungen lassen sich alphabetisch, nach Lieferdatum oder nach Bestelldatum sortieren. Kachel und Kalender öffnen dasselbe Formular mit Bestellstatus, Preis in EUR oder USD und Lieferzeitraum. Auch frühere Vorbestellungen aus der Kachel erscheinen im Buchkalender.
+- Für angekommene Vorbestellungen lässt sich eine vorausgefüllte Buchkarte anlegen oder eine vorhandene Karte verknüpfen.
+- Buchrücken und Farbschnitte füllen die Regalreihen über die verfügbare Breite.
+- „Lesen in Pixeln“ zählt gelesene Seiten und die Seitenäquivalente von Hörbüchern zusammen. Die Lese-Streak zeigt die aktuelle, längste und frühere Serien.
+
 ## v1.2.0
 
 - Wunschliste mit eigener Illustration und optionaler ISBN und ASIN. Der Lesestatus „Wunschliste“ speichert vollständige Buchkarten in der Wunschliste und zählt sie beim Bibliotheksbestand nicht mit. Buch-Abos, Vorbestellungen, Wartelisten und Wunschliste öffnen ohne erneutes Laden des Buchbestands.
