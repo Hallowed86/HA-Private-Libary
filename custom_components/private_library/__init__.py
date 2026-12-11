@@ -152,7 +152,7 @@ async def async_setup_library(hass):
         frontend_url_path="private-library",
         sidebar_title="Bibliothek" if is_german(hass) else "Library",
         sidebar_icon="mdi:bookshelf",
-        module_url=f"{ROOT}/assets/panel.js?v=1.2.0",
+        module_url=f"{ROOT}/assets/panel.js?v=1.3.6",
         require_admin=False,
         config={},
         config_panel_domain=DOMAIN,
