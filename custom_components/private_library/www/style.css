@@ -2460,3 +2460,76 @@ dialog#dialog .editor-shelf-images details[open] summary{margin-bottom:8px}
   :host select[data-statistics-select]:focus-visible,
   :host .library-select-menu button:focus-visible{outline:2px solid var(--user-accent-text,var(--ink));outline-offset:1px}
 }
+
+.alternative-shelf .shelf-row {
+  height:187px;
+  overflow:hidden;
+}
+.alternative-shelf .shelf-row[data-face="edge"] {
+  content-visibility:auto;
+  contain-intrinsic-block-size:170px;
+}
+:host .shelf-row[data-face="edge"] .book-cover,
+:host([data-motion]) .shelf-row[data-face="edge"] .book-tile:is(:hover,:focus-within,:active) .book-cover {
+  background:var(--card);
+  box-shadow:none;
+  transition:none!important;
+  filter:none!important;
+}
+:host .shelf-row[data-face="edge"] .book-cover::after {display:none!important}
+.shelf-row[data-face="edge"] .shelf-face.edge {
+  background:hsl(var(--shelf-hue) 40% 32%);
+}
+.shelf-row[data-face="edge"] .shelf-face span {text-shadow:none}
+.alternative-shelf .shelf-row[data-face="cover"] {height:310px}
+.alternative-shelf .shelf-row[data-face="cover"] :is(.book-title,.book-meta p) {
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.shelf-loading {
+  align-self:center;
+  color:var(--muted);
+  animation:shelf-loading 1s ease-in-out infinite alternate;
+}
+@keyframes shelf-loading {from {opacity:.55} to {opacity:1}}
+@media (prefers-reduced-motion:reduce) {.shelf-loading {animation:none}}
+
+dialog#dialog .library-planner label.planner-order-switch {
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  gap:12px;
+  min-height:48px;
+  padding:8px 12px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  cursor:pointer;
+}
+.planner-order-switch > span {display:grid;gap:2px}
+.planner-order-switch small {color:var(--muted)}
+dialog#dialog .library-planner .planner-order-switch input[role="switch"] {
+  appearance:none;
+  width:44px;
+  min-width:44px;
+  min-height:0;
+  height:26px;
+  margin:0;
+  padding:3px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:var(--card);
+  cursor:pointer;
+}
+.planner-order-switch input::after {
+  content:"";
+  display:block;
+  width:18px;
+  height:18px;
+  border-radius:50%;
+  background:var(--ink);
+}
+.planner-order-switch input:checked {background:var(--user-accent,#16746a)}
+.planner-order-switch input:checked::after {transform:translateX(18px);background:white}
+.planner-order-switch input:disabled {cursor:default}

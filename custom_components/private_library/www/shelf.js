@@ -1,4 +1,4 @@
-import {uiLocale} from "./i18n.js?v=1.2.0";
+import {uiLocale} from "./i18n.js?v=1.3.6";
 
 const normalize = value => String(value || "").trim().toLocaleLowerCase(uiLocale());
 

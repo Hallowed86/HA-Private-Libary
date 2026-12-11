@@ -1,5 +1,7 @@
-import {pagesPerDay, yearToDateAverage} from "./reading-summary.js?v=1.2.0";
-import {tr, ui as localizeHtml, markup, uiLocale} from "./i18n.js?v=1.2.0";
+import {shrinkCover} from "./covers.js?v=1.3.6";
+import {calendarEventsForOrders, orderStatuses} from "./purchases.js?v=1.3.6";
+import {audioPagePosition, pagesPerDay, readingStreaks, yearToDateAverage} from "./reading-summary.js?v=1.3.6";
+import {tr, ui as localizeHtml, markup, uiLocale} from "./i18n.js?v=1.3.6";
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
 })[char]);
@@ -14,6 +16,15 @@ const asTime = seconds => [Math.floor(seconds/3600), Math.floor(seconds/60)%60, 
   .map(part => String(part).padStart(2,"0")).join(":");
 const newId = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
 const option = (value, label, selected, translate = true) => localizeHtml`<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(translate?tr(label):label)}</option>`;
+
+const coverField = () => localizeHtml`<label>Cover auswählen<input type="file" name="cover" accept="image/*"></label>`;
+
+async function readLoanCover(field) {
+  const file = field?.files[0];
+  if (!file) return "";
+  if (file.size > 20 * 1024 * 1024) throw new Error(tr("Die Bilddatei ist zu groß (maximal 20 MB)."));
+  return shrinkCover(file);
+}
 
 function seconds(value) {
   if (!/^\d{1,4}:[0-5]\d:[0-5]\d$/.test(value)) throw new Error(tr("Bitte die Zeit als Stunden:Minuten:Sekunden eingeben."));
@@ -44,8 +55,11 @@ async function plannerDialog(library, title, draw, initial) {
     feedback?.(tr("Wird gespeichert …"));
     try {
       state = await library.request("POST","/planner",operation);
-      saved();
-      if (["event","remove_event"].includes(operation.action)) void library.refreshPurchaseCards?.();
+      if (["event","remove_event"].includes(operation.action)) {
+        library.calendarOrders = Object.values(state.events).filter(event => event.kind === "box" && event.ordered);
+        void library.refreshPurchaseCards?.();
+      }
+      saved(state);
       if (root.isConnected) {
         render();
         feedback?.(tr("Erinnerungseinstellungen gespeichert."));
@@ -113,7 +127,7 @@ export function showReadingTracker(library, renderCover) {
       <form class="planner-fields" data-add-form ${ui.adding?"":"hidden"}>
         ${owned?localizeHtml`<label>Buch<select name="book_id" required><option value="">Bitte wählen</option>
           ${books.map(b=>option(b.id,[b.title,b.author,tr(b.format)].filter(Boolean).join(" · "),undefined,false)).join("")}</select></label>`
-          :localizeHtml`<label>Titel<input name="title" maxlength="200" required></label><label>Leihquelle<input name="library" maxlength="200" placeholder="z. B. Stadtbibliothek"></label>${loanDates()}`}
+          :localizeHtml`<label>Titel<input name="title" maxlength="200" required></label><label>Leihquelle<input name="library" maxlength="200" placeholder="z. B. Stadtbibliothek"></label>${loanDates()}${coverField()}`}
         <label>Fortschritt erfassen als<select name="mode"><option value="read">Lesen</option><option value="audio">Hören</option></select></label>
         <label>Gesamtseiten der Buchausgabe<input name="pages" type="number" min="1" max="100000" required></label>
         <label data-duration hidden>Gesamtlaufzeit (h:mm:ss)<input name="duration" placeholder="10:00:00" inputmode="text"></label>
@@ -124,7 +138,7 @@ export function showReadingTracker(library, renderCover) {
         const audio = entry.mode==="audio";
         const book = owned ? booksById.get(entry.book_id) : null;
         const format = book?.format || (audio?"Hörbuch":"Buch");
-        const cover = book ? renderCover(book) : "";
+        const cover = book ? renderCover(book) : !owned && !entry.returned_on ? renderCover(entry) : "";
         const max = entry.duration || entry.pages;
         const finished = isFinished(entry);
         const ready = Boolean(entry.pages && (!audio || entry.duration));
@@ -139,12 +153,16 @@ export function showReadingTracker(library, renderCover) {
           <h3>${esc(entry.title)}</h3><p class="muted">${esc(tr(format))}${owned?"":" · Ausgeliehen"+(entry.library?" · "+esc(entry.library):"")}${finished?" · Abgeschlossen":abandoned?" · Abgebrochen":""}</p>
           </div></div>
           ${ready?localizeHtml`<progress value="${displayedPosition}" max="${max}" aria-label="Fortschritt"></progress>
-          <p>${audio?asTime(displayedPosition)+" / "+asTime(max):`${displayedPosition} / ${max} Seiten`} · ${percent} %</p>`
+          <p>${audio?asTime(displayedPosition)+" / "+asTime(max):`${displayedPosition} / ${max} Seiten`} · ${percent} %</p>
+          ${audio ? localizeHtml`<p class="muted">≈ ${audioPagePosition(displayedPosition, max, entry.pages).toLocaleString(uiLocale())} / ${entry.pages.toLocaleString(uiLocale())} Seiten</p>` : ""}`
           :finished?markup('<p>100 %</p>'):""}
           </div></summary><div class="tracker-entry-body">
           ${owned?"":localizeHtml`<form data-loan-dates="${esc(entry.id)}" class="planner-fields">${loanDates(entry)}
             <button class="primary" type="submit">Rückgabedaten speichern</button>
             <p class="muted">Fortschritt kann leer bleiben.</p></form>`}
+          ${!owned && !entry.returned_on ? localizeHtml`<form data-loan-cover="${esc(entry.id)}" class="planner-fields">
+            ${coverField()}<div class="planner-actions"><button type="submit">Cover speichern</button>
+            ${entry.cover ? localizeHtml`<button type="button" data-remove-cover>Cover entfernen</button>` : ""}</div></form>` : ""}
           ${finished||abandoned||ready?"":localizeHtml`<form data-configure="${esc(entry.id)}" class="planner-fields">
             <label>Fortschritt erfassen als<select name="mode">${option("read","Lesen",entry.mode)}${option("audio","Hören",entry.mode)}</select></label>
             <label>Gesamtseiten der Buchausgabe<input name="pages" type="number" min="1" max="100000" value="${entry.pages||""}" required></label>
@@ -201,6 +219,25 @@ export function showReadingTracker(library, renderCover) {
         if (content) content.scrollTop=0;
       });
     });
+    root.querySelectorAll("[data-loan-cover]").forEach(form=>{
+      const id = form.dataset.loanCover;
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const submit = event.submitter || form.querySelector('[type="submit"]');
+        if (submit.disabled) return;
+        submit.disabled = true;
+        try {
+          const cover = await readLoanCover(form.elements.cover);
+          if (cover && form.isConnected) await save({action:"loan_cover", id, cover});
+        } catch (error) {
+          root.querySelector(".planner-error").textContent = error.message;
+        } finally {
+          submit.disabled = false;
+        }
+      };
+      const remove = form.querySelector("[data-remove-cover]");
+      if (remove) remove.onclick = () => save({action:"loan_cover", id, cover:""});
+    });
     root.querySelectorAll("[data-configure]").forEach(form=>{
       const fields=form.elements;
       fields.mode.onchange=()=>{
@@ -248,17 +285,23 @@ export function showReadingTracker(library, renderCover) {
       fields.mode.value=book?.format==="Hörbuch"?"audio":"read";
       toggle();
     };
-    form.onsubmit=event=>{
+    form.onsubmit=async event=>{
       event.preventDefault();
+      const submit = event.submitter || form.querySelector('[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
       try {
         const audio=fields.mode.value==="audio";
-        save({action:"add",id:newId(),source:ui.source,mode:fields.mode.value,
+        const cover = fields.returned_on?.value ? "" : await readLoanCover(fields.cover);
+        if (!form.isConnected) return;
+        await save({action:"add",cover,id:newId(),source:ui.source,mode:fields.mode.value,
           book_id:fields.book_id?.value||"",title:fields.title?.value||"",library:fields.library?.value||"",
           returned_on:fields.returned_on?.value||"",return_due:fields.return_due?.value||"",
           pages:Number(fields.pages.value),duration:audio?seconds(fields.duration.value):0,
           position:fields.position.value?(audio?seconds(fields.position.value):Number(fields.position.value)):0
         },()=>{ui.adding=false;ui.showFinished=false;if(owned)refreshInventory();});
       } catch(error) {root.querySelector(".planner-error").textContent=error.message;}
+      finally {submit.disabled = false;}
     };
     root.querySelectorAll("[data-progress]").forEach(form=>form.onsubmit=event=>{
       event.preventDefault();
@@ -285,6 +328,18 @@ function trackerPeriod(entries, year, month, day) {
     }
   }
   return {bars, totals};
+}
+
+function streakList(entries, today, hidden) {
+  const {current, longest, past} = readingStreaks(entries, today);
+  const label = run => run ? `${run.days} ${tr(run.days === 1 ? "Tag" : "Tage")} · ${dateLabel(run.start)}${run.end === run.start ? "" : " – " + dateLabel(run.end)}` : `0 ${tr("Tage")}`;
+  return localizeHtml`<section class="reading-pixels" data-statistics-section="streak" ${hidden ? "hidden" : ""}>
+    <h3>🔥 Lese-Streak</h3>
+    <p><strong>Aktuelle Serie</strong> · ${esc(label(current))}</p>
+    <p><strong>Längste Serie</strong> · ${esc(label(longest))}</p>
+    ${past.length ? localizeHtml`<details><summary>Vergangene Serien</summary>
+      <ul>${past.map(run => `<li>${esc(label(run))}</li>`).join("")}</ul></details>` : ""}
+    </section>`;
 }
 
 function readingPixels(totals, year, today) {
@@ -317,18 +372,19 @@ export async function renderTrackerStatistics(library, target) {
     const today=localDay(state.zone);
     const currentYear=Number(today.slice(0,4));
     const daily=pagesPerDay(entries);
+    const pixelDaily=pagesPerDay(entries, true);
     const average=yearToDateAverage([...daily].map(([date,pages]) => ({date,pages})), today);
     const years=[...new Set(entries.flatMap(entry=>
       Object.values(entry.log).map(log=>Number(log.date.slice(0,4)))))].sort((a,b)=>b-a);
     const selectedYear=years.includes(currentYear) ? currentYear : years[0] ?? currentYear;
-    const yearControl=years.length > 1
-      ? localizeHtml`<label class="tracker-year">Jahr<select data-statistics-select name="tracker-year">
-          ${years.map(year=>option(String(year),year,String(selectedYear))).join("")}</select></label>`
-      : localizeHtml`<div class="tracker-year"><span>Jahr</span><strong>${selectedYear}</strong></div>`;
+    const yearControl=localizeHtml`<label class="tracker-year">Jahr<select data-statistics-select name="tracker-year" ${years.length <= 1 ? "disabled" : ""}>
+      ${years.length ? years.map(year=>option(String(year),year,String(selectedYear))).join("") : option("","Keine Lesedaten","")}
+      </select></label>`;
     target.innerHTML=localizeHtml`<div data-statistics-section="tracker" ${library.statisticsSections?.tracker === false ? "hidden" : ""}><h3>Lesetracker · Seiten pro Tag</h3>
       <p class="reading-average"><strong>${average.average.toLocaleString(uiLocale(), {maximumFractionDigits:1})}</strong> Ø gelesene Seiten pro Tag (dieses Jahr)
       <small>${average.pages.toLocaleString(uiLocale())} / ${average.elapsedDays.toLocaleString(uiLocale())} Kalendertage</small></p></div>
-      <div class="read-period">${yearControl}
+      ${streakList(entries, today, library.statisticsSections?.streak === false)}
+      <div class="read-period" ${library.statisticsSections?.tracker === false && library.statisticsSections?.pixels === false ? "hidden" : ""}>${yearControl}
       <label data-statistics-section="tracker" ${library.statisticsSections?.tracker === false ? "hidden" : ""}>Monat<select data-statistics-select name="tracker-month"><option value="">Alle Monate</option>
       ${Array.from({length:12},(_,i)=>option(String(i+1).padStart(2,"0"),
         new Date(2020,i,1).toLocaleDateString(uiLocale(),{month:"long"}))).join("")}</select></label>
@@ -340,7 +396,7 @@ export async function renderTrackerStatistics(library, target) {
     const result=target.querySelector(".tracker-period-result");
     const format=value=>value.toLocaleString(uiLocale());
     const render=()=>{
-      const year=yearField ? Number(yearField.value) : selectedYear;
+      const year=Number(yearField.value) || selectedYear;
       const month=monthField.value;
       const selectedDay=dayField.value;
       const days=month?new Date(Date.UTC(year,Number(month),0)).getUTCDate():0;
@@ -362,11 +418,18 @@ export async function renderTrackerStatistics(library, target) {
           const counts=totals[source];
           const finished=group.filter(isFinished).length;
           const abandoned=group.filter(entry=>entry.abandoned).length;
+          const inPeriod = date => date.startsWith(String(year)) &&
+            (!month || date.slice(5,7) === month) && (!day || Number(date.slice(8,10)) === day);
+          const covers = source === "borrowed" ? group.filter(entry =>
+            entry.cover && !entry.returned_on && (inPeriod(today) ||
+              Object.values(entry.log).some(log => inPeriod(log.date)))) : [];
           return localizeHtml`<div><h4>${label}</h4>
             <p>${format(counts.read)} Seiten gelesen · ${format(counts.audio)} gehört</p>
-            <p class="muted text-small">${group.length} Titel insgesamt · ${finished} abgeschlossen · ${abandoned} abgebrochen</p></div>`;
+            <p class="muted text-small">${group.length} Titel insgesamt · ${finished} abgeschlossen · ${abandoned} abgebrochen</p>
+            ${covers.length ? markup('<ul class="purchase-linked-books">') + covers.map(entry =>
+              `<li><div class="finished-cover">${library.purchaseBookCover(entry)}</div><span>${esc(entry.title)}</span></li>`).join("") + "</ul>" : ""}</div>`;
         }).join("")}</div></div>
-        <div data-statistics-section="pixels" ${library.statisticsSections?.pixels === false ? "hidden" : ""}>${readingPixels(daily, year, today)}</div>`;
+        <div data-statistics-section="pixels" ${library.statisticsSections?.pixels === false ? "hidden" : ""}>${readingPixels(pixelDaily, year, today)}</div>`;
     };
     if (yearField) yearField.onchange=render;
     monthField.onchange=dayField.onchange=render;
@@ -441,31 +504,40 @@ function loanCalendarItems(entries, day) {
 export function showBookCalendar(library, selectedEventId) {
   const ui={month:null,date:null,event:null,settings:false};
   let initial = selectedEventId;
+  const cancel = selectedEventId?.cancel;
   return plannerDialog(library,tr("Buchkalender"),(root,state,render,save)=>{
+    const calendar = calendarEventsForOrders(library.state?.purchases?.orders, state.events);
+    const openEditor = Boolean(initial);
     if (initial) {
-      const selected = state.events[initial];
+      const selected = initial.create
+        ? {id:newId(), kind:"box", ordered:true, ordered_on:localDay(state.zone), recipients:"both"}
+        : calendar[initial.id || initial];
       if (selected) {
         ui.event = selected;
-        ui.date = selected.date;
+        ui.date = selected.date || selected.delivery_start || selected.ordered_on;
       }
       initial = null;
     }
-    ui.date ??= localDay(state.zone);
+    ui.date ||= localDay(state.zone);
     ui.month ??= ui.date.slice(0,7);
-    const events=Object.values(state.events);
+    const events=Object.values(calendar);
     const entries=Object.values(state.entries);
     const first=new Date(ui.month+"-01T00:00:00Z");
     const start=(first.getUTCDay()+6)%7;
     const count=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
     const onDay=day=>[...events.flatMap(event=>{
-      const markers=event.date===day?[{event,label:event.kind==="box"?event.time+" · "+event.title:event.title,kind:event.kind}]:[];
+      const markers=event.date===day?[{event,label:event.time ? event.time+" · "+event.title : event.title,kind:event.kind}]:[];
       if(event.arrived_on === day) markers.push({event,label:event.title,kind:"arrived"});
-      if(!event.arrived_on && event.delivery_start && day>=event.delivery_start && day<=(event.delivery_end||event.delivery_start))
+      if(event.order_status !== "cancelled" && event.order_status !== "delivered" && !event.arrived_on && event.delivery_start && day>=event.delivery_start && day<=(event.delivery_end||event.delivery_start))
         markers.push({event,label:event.title,kind:"delivery"});
       return markers;
     }),...loanCalendarItems(entries,day)];
     const selection=onDay(ui.date);
     const event=ui.event;
+    const persisted = event && Boolean(calendar[event.id]);
+    const order = event && (event.order_id || persisted) ? {
+      id:event.order_id || "calendar:" + event.id, title:event.title, ordered:event.ordered_on, calendarEventId:event.id
+    } : null;
     root.insertAdjacentHTML("beforeend",localizeHtml`
       <div class="planner-actions"><button data-shift="-1" aria-label="Vorheriger Monat">‹</button>
       <h3>${first.toLocaleDateString(uiLocale(),{timeZone:"UTC",month:"long",year:"numeric"})}</h3>
@@ -495,26 +567,35 @@ export function showBookCalendar(library, selectedEventId) {
       ${selection.map(({event,kind,entry,caption})=>entry?localizeHtml`<div><strong>${caption} · ${esc(entry.title)}</strong>
         <p class="muted">Ausgeliehen${entry.library?" · "+esc(entry.library):""}${kind==="loan-due"&&entry.returned_on?tr(" · Zurückgegeben am ")+dateLabel(entry.returned_on):""}</p></div>`:localizeHtml`<div class="planner-actions"><button data-edit="${esc(event.id)}">${kind==="arrived"?tr("Angekommen")+" · ":kind==="delivery"?tr("Lieferung")+" · ":event.time?esc(event.time)+" Uhr · ":""}${esc(event.title)}</button>
         ${kind==="box"&&event.link?localizeHtml`<a href="${esc(event.link)}" target="_blank" rel="noopener noreferrer">Zur Bestellung ↗</a>`:""}
-        ${event.ordered?localizeHtml`<span class="muted">${event.arrived_on?tr("Angekommen")+" · "+dateLabel(event.arrived_on):event.kind==="box"?tr("Bestellt"):tr("Vorbestellt · Erinnerung aus")}</span>`:""}</div>`).join("") || markup('<p class="muted">Keine Termine an diesem Tag.</p>')}
+        ${event.ordered?localizeHtml`<span class="muted">${event.arrived_on ? tr("Angekommen")+" · "+dateLabel(event.arrived_on)
+          : event.kind==="box" ? tr(orderStatuses[event.order_status || "ordered"]) : tr("Vorbestellt · Erinnerung aus")}</span>`:""}</div>`).join("") || markup('<p class="muted">Keine Termine an diesem Tag.</p>')}
       </section>
       ${event?localizeHtml`<form data-event class="planner-panel planner-fields">
-        <h3>${state.events[event.id]?tr("Termin bearbeiten"):tr("Neuer Termin")}</h3>
+        <h3>${persisted?tr("Termin bearbeiten"):tr("Neuer Termin")}</h3>
         <label>Titel<input name="title" value="${esc(event.title)}" maxlength="200" required></label>
-        <label>Terminart<select name="kind">${option("release","Bucherscheinung",event.kind)}${option("box","SE Pre-Order",event.kind)}</select></label>
-        <label>Datum<input name="date" type="date" value="${esc(event.date)}" required></label>
+        <label>Terminart<select name="kind" ${event.ordered && persisted && event.kind === "box" ? "disabled" : ""}>${option("release","Bucherscheinung",event.kind)}${option("box","SE Pre-Order",event.kind)}</select></label>
+        <label><span data-event-date-label>Datum</span><input name="date" type="date" value="${esc(event.date)}"></label>
         <label data-box>Startzeit<input name="time" type="time" value="${esc(event.time||"19:00")}"></label>
-        <label>Erinnern an<select name="recipients">${["1","2","both"].map(n=>option(n,n==="both"?tr("Beide"):personName(state.settings,n),event.recipients,false)).join("")}</select></label>
+        <label data-event-reminder>Erinnern an<select name="recipients">${["1","2","both"].map(n=>option(n,n==="both"?tr("Beide"):personName(state.settings,n),event.recipients,false)).join("")}</select></label>
         <label data-box>Bestelllink<input name="link" type="url" value="${esc(event.link)}" placeholder="https://…" maxlength="2000"></label>
-        <label class="planner-check"><input name="ordered" type="checkbox" ${event.ordered?"checked":""}><span data-ordered-label></span></label>
+        <label data-box>Preis<input name="price" type="number" min="0" max="9999999.99" step="0.01" inputmode="decimal" value="${esc(event.price)}"></label>
+        <label data-box>Währung<select name="currency">${option("EUR","EUR (€)",event.currency || "EUR")}${option("USD","USD ($)",event.currency)}</select></label>
+        <label class="planner-order-switch"><input name="ordered" type="checkbox" role="switch" ${event.ordered?"checked":""} ${event.order_id ? "disabled" : ""}>
+          <span><span data-ordered-label></span><small data-order-state></small></span></label>
+        <label data-delivery>Versandstatus<select name="order_status">${Object.entries(orderStatuses).map(([value,label])=>option(value,label,event.order_status || (event.arrived_on ? "delivered" : "ordered"))).join("")}</select></label>
+        <label data-delivery>Bestelldatum<input name="ordered_on" type="date" value="${esc(event.ordered_on)}"></label>
+        <label data-box>Early Access<input name="early_access" type="date" value="${esc(event.early_access)}"></label>
         <label data-delivery>Erwartete Lieferung / Von<input name="delivery_start" type="date" value="${esc(event.delivery_start)}"></label>
         <label data-delivery>Bis (optional)<input name="delivery_end" type="date" value="${esc(event.delivery_end)}"></label>
-        <label data-arrival class="planner-check"><input name="arrived" type="checkbox" ${event.arrived_on?"checked":""}><span>Angekommen</span></label>
+        <label data-release-arrival class="planner-check"><input name="arrived" type="checkbox" ${event.arrived_on?"checked":""}><span>Angekommen</span></label>
         <label data-arrival-date>Ankunftsdatum<input name="arrived_on" type="date" value="${esc(event.arrived_on)}"></label>
+        <label data-box>Notizen<textarea name="notes" maxlength="4000">${esc(event.notes)}</textarea></label>
+        <label data-delivery>Probleme<textarea name="issues" maxlength="4000">${esc(event.issues)}</textarea></label>
         <p class="muted" data-reminders></p>
         <div class="planner-actions"><button type="submit" class="primary">Speichern</button><button type="button" data-cancel>Abbrechen</button>
-          ${state.events[event.id]?.kind === "box" && state.events[event.id].ordered
-            ? localizeHtml`<button type="button" data-open-purchase>Vorbestellung öffnen</button>` : ""}
-          ${state.events[event.id]?markup('<button type="button" data-delete>Termin löschen</button>'):""}</div>
+          ${persisted && event.kind === "box" && event.ordered ? localizeHtml`<button type="button" data-open-purchase>Vorbestellung öffnen</button>` : ""}
+          ${persisted && !event.order_id ? markup('<button type="button" data-delete>Termin löschen</button>'):""}
+          ${order && (event.arrived_on || event.order_status === "delivered") ? library.orderBookActions(order) : ""}</div>
       </form>`:""}`);
     root.querySelectorAll("[data-shift]").forEach(button=>button.onclick=()=>{
       first.setUTCMonth(first.getUTCMonth()+Number(button.dataset.shift));
@@ -531,41 +612,71 @@ export function showBookCalendar(library, selectedEventId) {
       root.querySelector("[data-event] [name=title]").focus();
     };
     root.querySelectorAll("[data-edit]").forEach(button=>button.onclick=()=>{
-      ui.event=state.events[button.dataset.edit];render();
+      ui.event=calendar[button.dataset.edit];render();
       root.querySelector("[data-event] [name=title]").focus();
     });
     const editor=root.querySelector("[data-event]");
     if(!editor)return;
+    if (openEditor) editor.scrollIntoView({block:"start"});
     const fields=editor.elements;
+    let returnToPurchase = openEditor && Boolean(cancel);
     const toggle=()=>{
-      const box=fields.kind.value==="box";
+      const box = fields.kind.value === "box";
+      const ordered = fields.ordered.checked;
+      const arrivalDate = ordered && (box ? fields.order_status.value === "delivered" : fields.arrived.checked);
       editor.querySelectorAll("[data-box]").forEach(node=>{node.hidden=!box;});
-      editor.querySelectorAll("[data-delivery]").forEach(node=>{node.hidden=!box||!fields.ordered.checked;});
-      fields.time.required=box;
-      const arrivalEnabled = fields.ordered.checked;
-      const arrivalDate = arrivalEnabled && fields.arrived.checked;
-      editor.querySelector("[data-arrival]").hidden = !arrivalEnabled;
+      editor.querySelectorAll("[data-delivery]").forEach(node=>{node.hidden=!box||!ordered;});
+      editor.querySelector("[data-release-arrival]").hidden = box || !ordered;
       editor.querySelector("[data-arrival-date]").hidden = !arrivalDate;
-      fields.arrived_on.required = arrivalDate;
+      fields.arrived_on.required = arrivalDate && !box;
       fields.arrived_on.disabled = !arrivalDate;
-      if (arrivalDate && !fields.arrived_on.value) fields.arrived_on.value = localDay(state.zone);
-      fields.delivery_end.min=fields.delivery_start.value;
-      editor.querySelector("[data-ordered-label]").textContent=box?tr("Bestellt"):tr("Vorbestellt");
-      editor.querySelector("[data-reminders]").textContent=fields.ordered.checked?tr("Erinnerungen aus"):
+      editor.querySelector("[data-event-date-label]").textContent = tr(box ? "Vorbestellungstermin" : "Datum");
+      fields.date.required = !box || !ordered;
+      fields.time.required = box && Boolean(fields.date.value);
+      fields.delivery_end.min = fields.delivery_start.value;
+      editor.querySelector("[data-ordered-label]").textContent=tr(box ? "Bestellstatus" : "Vorbestellt");
+      editor.querySelector("[data-order-state]").textContent=tr(ordered ? "Bestellt" : "Noch nicht bestellt");
+      editor.querySelector("[data-event-reminder]").hidden = ordered;
+      editor.querySelector("[data-reminders]").textContent=ordered?tr("Erinnerungen aus"):
         box?tr("Erinnerungen 30 und 5 Minuten vor dem Start"):tr("Erinnerung nach den persönlichen Einstellungen");
     };
-    fields.kind.onchange=fields.ordered.onchange=fields.delivery_start.onchange=fields.arrived.onchange=toggle;
+    for (const name of ["kind","date","ordered","delivery_start","arrived","order_status"]) {
+      fields[name].onchange = () => {
+        if (name === "ordered" && fields.ordered.checked && fields.kind.value === "box") {
+          fields.ordered_on.value ||= localDay(state.zone);
+        }
+        if ((name === "order_status" && fields.order_status.value === "delivered") ||
+            (name === "arrived" && fields.arrived.checked)) {
+          fields.arrived_on.value ||= localDay(state.zone);
+        }
+        toggle();
+      };
+    }
     toggle();
     editor.onsubmit=ev=>{
       ev.preventDefault();
       const values=Object.fromEntries(new FormData(editor));
-      save({...values,action:"event",id:event.id,ordered:fields.ordered.checked},()=>{
-        ui.date=values.date;ui.month=values.date.slice(0,7);ui.event=null;
+      if (values.price) values.price = fields.price.valueAsNumber.toFixed(2);
+      const id = event.id.startsWith("purchase:") ? newId() : event.id;
+      save({...values, kind:fields.kind.value, action:"event", id, order_id:event.order_id || "", ordered:fields.ordered.checked}, savedState=>{
+        ui.date=values.date || values.delivery_start || values.ordered_on || ui.date;
+        ui.month=ui.date.slice(0,7);
+        const savedEvent = savedState.events[id];
+        ui.event = savedEvent?.ordered && savedEvent.order_status === "delivered" ? savedEvent : null;
       });
     };
-    editor.querySelector("[data-cancel]").onclick=()=>{ui.event=null;render();};
+    editor.querySelector("[data-cancel]").onclick=()=>{
+      if (returnToPurchase) {
+        returnToPurchase = false;
+        cancel();
+      } else {
+        ui.event=null;
+        render();
+      }
+    };
     const purchase=editor.querySelector("[data-open-purchase]");
-    if(purchase)purchase.onclick=()=>library.openCalendarPurchase(state.events[event.id]);
+    if(purchase)purchase.onclick=()=>library.openCalendarPurchase(event);
+    if (order) library.bindOrderBookActions(editor, order);
     const remove=editor.querySelector("[data-delete]");
     if(remove)remove.onclick=()=>{
       if(window.confirm(tr("Diesen Termin löschen?")))save({action:"remove_event",id:event.id},()=>{ui.event=null;});

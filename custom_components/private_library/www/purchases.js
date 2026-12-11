@@ -1,17 +1,18 @@
-import {tr, ui, uiLocale} from "./i18n.js?v=1.2.0";
+import {tr, ui, uiLocale} from "./i18n.js?v=1.3.6";
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[char]);
 const currency = (cents, code = "EUR") => new Intl.NumberFormat(uiLocale(), {style:"currency", currency:code}).format(cents / 100);
 const currencies = {EUR:"EUR (€)", USD:"USD ($)"};
+const spendingDate = order => order.ordered || order.calendarDate;
 const dateLabel = value => value ? new Date(value).toLocaleDateString(uiLocale(), {timeZone:"UTC"}) : "–";
 const monthKey = (year, month) => `${year}-${String(month).padStart(2, "0")}`;
 const monthLabel = month => new Date(month + "-01").toLocaleDateString(uiLocale(),
   {month:"long", year:"numeric", timeZone:"UTC"});
 
-const orderStatus = {
+export const orderStatuses = {
   ordered:"Bestellt", processing:"In Bearbeitung", shipped:"Versandt",
-  delivered:"Geliefert", cancelled:"Storniert"
+  delivered:"Angekommen", cancelled:"Storniert"
 };
 const subscriptionStatus = {active:"Aktive Abos", waiting:"Wartelisten", cancelled:"Gekündigte Abos"};
 const subscriptionIntervals = {monthly:"Monatlich", bimonthly:"Alle 2 Monate", quarterly:"Quartalsweise"};
@@ -91,7 +92,7 @@ export function purchasingTotals(books, purchases, year, code = "EUR") {
     if (book.disposition === "sold") add("revenue", book.disposition_date, book.sale_price, book.sale_currency);
   }
   for (const order of Object.values(purchases?.orders || {})) {
-    if (order.status !== "cancelled") add("orders", order.ordered, order.price, order.currency);
+    if (order.status !== "cancelled") add("orders", spendingDate(order), order.price, order.currency);
   }
   for (const subscription of Object.values(purchases?.subscriptions || {})) {
     if (subscription.status === "waiting") continue;
@@ -118,23 +119,76 @@ export function ordersWithCalendar(orders = {}, events = []) {
   const native = byTitle(existing);
   const calendarEvents = events.filter(event => event.kind === "box" && event.ordered);
   const calendar = byTitle(calendarEvents);
+  const explicitOrderIds = new Set(calendarEvents.map(event => event.order_id).filter(Boolean));
   const result = {...orders};
   for (const event of calendarEvents) {
     const title = titleKey(event.title);
     const matches = native.get(title);
-    if (matches?.length === 1 && calendar.get(title).length === 1) {
-      const order = matches[0];
-      result[order.id] = {...order, calendarEventId:event.id, arrivedOn:event.arrived_on,
-        delivery_from:order.delivery_from || event.delivery_start, delivery_to:order.delivery_to || event.delivery_end,
-        status:event.arrived_on && order.status !== "cancelled" ? "delivered" : order.status};
-      continue;
-    }
-    const id = "calendar:" + event.id;
-    result[id] = {id, title:event.title, status:event.arrived_on ? "delivered" : "ordered",
-      price:"", notes:"", history:[], delivery_from:event.delivery_start, delivery_to:event.delivery_end,
-      calendarEventId:event.id, calendarDate:event.date, arrivedOn:event.arrived_on, calendarOnly:true};
+    const claimed = explicitOrderIds.has(matches?.[0]?.id);
+    const order = event.order_id ? orders[event.order_id] :
+      !claimed && matches?.length === 1 && calendar.get(title).length === 1 ? matches[0] : null;
+    const id = order?.id || "calendar:" + event.id;
+    const calendarFields = !order || Boolean(event.order_id);
+    const status = calendarFields ? event.order_status || (event.arrived_on ? "delivered" : "ordered") :
+      event.arrived_on && order.status !== "cancelled" ? "delivered" : order.status;
+    result[id] = {
+      ...order, id, status, title:calendarFields ? event.title : order.title,
+      ordered:calendarFields ? event.ordered_on : order.ordered,
+      early_access:calendarFields ? event.early_access : order.early_access,
+      price:calendarFields ? event.price || "" : order.price || event.price || "",
+      currency:calendarFields || !order.price ? event.currency : order.currency,
+      notes:calendarFields ? event.notes : order.notes,
+      issues:calendarFields ? event.issues : order.issues,
+      history:[...(order?.history || []), ...(event.order_history || [])],
+      delivery_from:calendarFields ? event.delivery_start : order.delivery_from || event.delivery_start,
+      delivery_to:calendarFields ? event.delivery_end : order.delivery_to || event.delivery_end,
+      calendarEventId:event.id, calendarDate:event.date, arrivedOn:event.arrived_on,
+      calendarOnly:!order
+    };
   }
   return result;
+}
+
+function deliveryDay(value, end = false) {
+  if (value?.length !== 7) return value || "";
+  if (!end) return value + "-01";
+  const [year, month] = value.split("-").map(Number);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${value}-${last}`;
+}
+
+export function calendarEventsForOrders(orders, events) {
+  const combined = {...events};
+  for (const order of Object.values(ordersWithCalendar(orders, Object.values(events)))) {
+    const event = events[order.calendarEventId];
+    if (event?.order_id || order.calendarOnly) continue;
+    const id = event?.id || "purchase:" + order.id;
+    combined[id] = {
+      ...event, id, kind:"box", title:order.title, ordered:true, order_id:order.id,
+      date:event?.date || "",
+      time:event?.time || "19:00", recipients:event?.recipients || "both",
+      price:order.price, currency:order.currency, notes:order.notes, issues:order.issues,
+      ordered_on:order.ordered, early_access:order.early_access, order_status:order.status,
+      delivery_start:deliveryDay(order.delivery_from || order.delivery_to),
+      delivery_end:deliveryDay(order.delivery_to || (order.delivery_from?.length === 7 ? order.delivery_from : ""), true),
+      arrived_on:order.arrivedOn
+    };
+  }
+  return combined;
+}
+
+export function sortOrders(orders, sort) {
+  return [...orders].sort((a, b) => {
+    const key = sort === "delivery" ? "delivery_from" : sort === "order" ? "ordered" : "";
+    if (key) {
+      const first = a[key], second = b[key];
+      if (Boolean(first) !== Boolean(second)) return first ? -1 : 1;
+      if (first && second && first !== second) {
+        return sort === "order" ? second.localeCompare(first) : first.localeCompare(second);
+      }
+    }
+    return a.title.localeCompare(b.title, uiLocale());
+  });
 }
 
 export function purchaseSourceLabel(purchases, source) {
@@ -177,7 +231,7 @@ export function purchaseStatisticDates(books, purchases) {
     if (book.disposition === "sold" && cents(book.sale_price)) dates.push(book.disposition_date);
   }
   for (const order of Object.values(purchases?.orders || {})) {
-    if (order.status !== "cancelled" && cents(order.price)) dates.push(order.ordered);
+    if (order.status !== "cancelled" && cents(order.price)) dates.push(spendingDate(order));
   }
   for (const subscription of Object.values(purchases?.subscriptions || {})) {
     if (subscription.status === "waiting") continue;
@@ -247,11 +301,12 @@ export function usedSkips(months, month) {
 
 export function showPurchases(library, kind, initialGroup, calendarEventId) {
   const orders = kind === "orders";
-  const statuses = orders ? orderStatus : subscriptionStatus;
+  const statuses = orders ? orderStatuses : subscriptionStatus;
   const title = orders ? "Vorbestellungen" : initialGroup === "waiting" ? "Wartelisten" : "Buch-Abos";
   const records = () => Object.values(library.purchaseData()[kind] || {});
   const now = new Date();
   const currentMonth = monthKey(now.getFullYear(), now.getMonth() + 1);
+  let sort = "title";
   let group = initialGroup || (orders ? "all" : "active");
   const used = record => {
     const {annual, consecutive} = usedSkips(record.months, currentMonth);
@@ -272,12 +327,12 @@ export function showPurchases(library, kind, initialGroup, calendarEventId) {
   const wireBack = dialog => {dialog.querySelector("[data-purchase-back]").onclick = () => overview();};
 
   function overview(calendarFailed = false) {
-    const entries = records().filter(record => group === "all" || record.status === group)
-      .sort((a, b) => orders ? (b.ordered || "").localeCompare(a.ordered || "") || a.title.localeCompare(b.title) :
-        a.title.localeCompare(b.title));
+    const filtered = records().filter(record => group === "all" || record.status === group);
+    const entries = orders ? sortOrders(filtered, sort) : filtered.sort((a, b) => a.title.localeCompare(b.title));
     const filters = orders ? {all:"Alle", ...statuses} : statuses;
     const dialog = open(ui`<div class="purchase-toolbar">
       ${select("group", "Status", filters, group)}
+      ${orders ? select("sort", "Sortieren nach", {title:"Alphabetisch", delivery:"Lieferdatum", order:"Bestelldatum"}, sort) : ""}
       <button type="button" class="primary" data-purchase-add>${escape(tr(orders ? "Vorbestellung hinzufügen" : group === "waiting" ? "Wartelistenplatz hinzufügen" : "Abo hinzufügen"))}</button>
       </div>${calendarFailed ? ui`<p role="status">Kalender-Vorbestellungen konnten nicht geladen werden.</p>` : ""}<div class="purchase-list">${entries.map((record, i) => ui`<button type="button" data-purchase-index="${i}">
         <strong>${escape(record.title)}</strong><small>${escape(tr(statuses[record.status]))}
@@ -286,7 +341,10 @@ export function showPurchases(library, kind, initialGroup, calendarEventId) {
         ${record.status !== "waiting" && record.price ? " · " + formatPurchasePrice(record.price, record.currency) : ""}</small>
       </button>`).join("") || ui`<p class="muted">Keine Einträge in dieser Auswahl.</p>`}</div>`);
     dialog.querySelector("[name=group]").onchange = e => {group = e.target.value; overview(calendarFailed);};
-    dialog.querySelector("[data-purchase-add]").onclick = () => editor({status:group === "all" ? "ordered" : group});
+    if (orders) dialog.querySelector("[name=sort]").onchange = e => {sort = e.target.value; overview(calendarFailed);};
+    dialog.querySelector("[data-purchase-add]").onclick = orders
+      ? library.localAction(dialog, () => library.openCalendarOrder({create:true, cancel:() => overview(calendarFailed)}))
+      : () => editor({status:group});
     dialog.querySelectorAll("[data-purchase-index]").forEach(button => {
       button.onclick = () => details(entries[Number(button.dataset.purchaseIndex)]);
     });
@@ -298,9 +356,9 @@ export function showPurchases(library, kind, initialGroup, calendarEventId) {
   function details(record) {
     const waiting = !orders && record.status === "waiting";
     const orderDetails = () => ui`<dl class="purchase-details">${Object.entries(orderDates).map(([key, label]) =>
-      detail(label, dateLabel(record[key]))).filter((_,index)=>!record.calendarOnly || index!==0).join("")}
-      ${record.calendarOnly && record.calendarDate ? detail("Vorbestellungstermin",dateLabel(record.calendarDate)) : ""}${Object.entries(deliveryDates).map(([key, label]) =>
-      detail(label, deliveryLabel(record[key]))).join("")}${record.arrivedOn ? detail("Ankunftsdatum", dateLabel(record.arrivedOn)) : ""}${record.calendarOnly ? "" : detail("Probleme", record.issues)}</dl>
+      detail(label, dateLabel(record[key]))).join("")}
+      ${record.calendarDate ? detail("Vorbestellungstermin",dateLabel(record.calendarDate)) : ""}${Object.entries(deliveryDates).map(([key, label]) =>
+      detail(label, deliveryLabel(record[key]))).join("")}${record.arrivedOn ? detail("Ankunftsdatum", dateLabel(record.arrivedOn)) : ""}${detail("Probleme", record.issues)}</dl>
       ${record.history.length ? ui`<h3>Statusverlauf</h3><ol class="purchase-history">${[...record.history].reverse().map(entry =>
         `<li><time datetime="${escape(entry.at)}">${escape(new Date(entry.at).toLocaleString(uiLocale()))}</time> · ${escape(tr(statuses[entry.status]))}</li>`).join("")}</ol>` : ""}`;
     const subscriptionDetails = () => ui`<dl class="purchase-details">
@@ -322,13 +380,14 @@ export function showPurchases(library, kind, initialGroup, calendarEventId) {
       ${detail("Notizen", record.notes)}</dl>
       ${orders ? orderDetails() : waiting ? "" : subscriptionDetails()}
       <div class="editor-toolbar">${backButton()}
-      ${record.calendarOnly ? "" : ui`<button type="button" class="primary" data-purchase-edit>Bearbeiten</button>`}
-      ${record.calendarEventId ? ui`<button type="button" data-purchase-calendar>Im Buchkalender öffnen</button>` : ""}</div>`);
+      <button type="button" class="primary" data-purchase-edit>Bearbeiten</button>
+      ${orders && record.status === "delivered" ? library.orderBookActions(record) : ""}</div>`);
     wireBack(dialog);
     const edit = dialog.querySelector("[data-purchase-edit]");
-    const calendar = dialog.querySelector("[data-purchase-calendar]");
-    if (edit) edit.onclick = () => editor(record);
-    if (calendar) calendar.onclick = library.localAction(dialog, () => library.openCalendarOrder(record.calendarEventId));
+    edit.onclick = orders
+      ? library.localAction(dialog, () => library.openCalendarOrder({id:record.calendarEventId || "purchase:" + record.id, cancel:() => details(record)}))
+      : () => editor(record);
+    if (orders) library.bindOrderBookActions(dialog, record);
     dialog.querySelectorAll("[data-month]").forEach(button => {
       button.onclick = () => monthlyEditor(record, button.dataset.month);
     });
@@ -336,11 +395,9 @@ export function showPurchases(library, kind, initialGroup, calendarEventId) {
 
   function editor(record) {
     const dialog = open(ui`<form class="purchase-form">
-      ${input("title", orders ? "Titel" : "Abo-Name", record.title, "text", 'maxlength="200" required')}
-      ${select("status", orders ? "Versandstatus" : "Status", statuses, record.status)}
-      ${orders ? priceInput(record.price, record.currency) + Object.entries(orderDates).map(([key, label]) => input(key, label, record[key], "date")).join("") +
-        Object.entries(deliveryDates).map(([key, label]) => input(key, label, record[key]?.slice(0, 7), "month", monthAttributes)).join("") +
-        textarea("issues", "Probleme", record.issues) : ui`
+      ${input("title", "Abo-Name", record.title, "text", 'maxlength="200" required')}
+      ${select("status", "Status", statuses, record.status)}
+      ${ui`
         <div class="purchase-fields" data-subscription-fields>
           ${subscriptionStart(record.started, now.getFullYear())}
           ${select("interval", "Abo-Rhythmus", subscriptionIntervals, record.interval || "monthly")}
@@ -385,9 +442,6 @@ export function showPurchases(library, kind, initialGroup, calendarEventId) {
           delete values.startedYear;
         }
         if (values.price) values.price = form.elements.price.valueAsNumber.toFixed(2);
-        if (orders && values.delivery_from && values.delivery_to && values.delivery_from > values.delivery_to) {
-          throw new Error(tr("Das Lieferende muss am oder nach dem Lieferbeginn liegen."));
-        }
         const id = record.id || globalThis.crypto?.randomUUID?.() || `purchase-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         await save({record:{...values, id}});
         const updated = records().find(item => item.id === id);
@@ -473,7 +527,7 @@ export function showPurchases(library, kind, initialGroup, calendarEventId) {
     };
   }
 
-  const linked = calendarEventId && records().find(record => record.calendarEventId === calendarEventId);
+  const linked = calendarEventId && records().find(record => record.calendarEventId === calendarEventId || record.id === calendarEventId);
   if (linked) {
     details(linked);
   } else if (orders) {
