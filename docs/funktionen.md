@@ -44,11 +44,11 @@ In den Erinnerungseinstellungen des Kalenders ordnest du den Personen ihre Home-
 
 ## Vorbestellungen
 
-Die Kachel **Vorbestellungen** zeigt die Übersicht mit Statusfilter. Als **Bestellt** markierte SE Pre-Orders aus dem Buchkalender erscheinen automatisch. **Im Buchkalender öffnen** springt zum Termin. Dort führt **Vorbestellung öffnen** zurück zur Übersicht des Eintrags. Auch eigenständige Vorbestellungen lassen sich anlegen, etwa mit Kosten, Lieferfenster, Versandstatus und Notizen.
+Unter **Vorbestellungen** filterst du nach Status und sortierst alphabetisch, nach Lieferdatum oder nach Bestelldatum. **Vorbestellung hinzufügen** und **Bearbeiten** öffnen das gemeinsame Kalenderformular. Dort erfasst du Bestelldatum, Preis in EUR oder USD, Lieferfenster, Versandstatus und Notizen. Wähle **Angekommen**, speichere und lege dann eine vorausgefüllte Buchkarte an oder verknüpfe eine vorhandene Karte.
 
 ![Vorbestellungen mit Statusfilter](images/v1.2.0/vorbestellungen.jpg)
 
-![Vorbestellungsdetails mit Link zum Buchkalender](images/v1.2.0/vorbestellung-details.jpg)
+![Beispiel für Vorbestellungsdetails](images/v1.2.0/vorbestellung-details.jpg)
 
 ![Schaltfläche Vorbestellung öffnen im Kalender](images/v1.2.0/kalender-verknuepfung.jpg)
 
@@ -90,11 +90,13 @@ Unter **Buch bearbeiten → Kauf** kannst du Preis, Währung und Kaufdatum hinte
 
 Öffne **Lesetracker → Eigener Bestand → Buch aus Bestand hinzufügen** oder wechsle zu **Ausgeliehen**. Wähle Lesen oder Hören. Trage bei einem Buch die erreichte Seite ein und bei einem Hörbuch die Wiedergabeposition. Der Stern pinnt einen laufenden Titel oben an. Geliehene Bücher kannst du mit Rückgabefrist und tatsächlichem Rückgabedatum führen. Korrigierst du die Seitenzahl einer verknüpften Buchausgabe, wird ihre Gesamtseitenzahl im Tracker aktualisiert. Der gespeicherte Lesefortschritt bleibt erhalten.
 
+Bei Hörbüchern zeigt der Tracker zusätzlich die ungefähre erreichte Seitenzahl. **Als abgeschlossen markieren** verbucht die restlichen Seiten am Abschlusstag. Unter **Ausgeliehen** kannst du ein Cover beim Anlegen oder später im Titel hochladen. Es erscheint im Lesetracker und in der Lesestatistik. Beim Speichern des Rückgabedatums wird das Cover entfernt.
+
 ![Lesetracker mit Fortschritt und Favoriten](images/v1.2.0/lesetracker.jpg)
 
 ## Lesestatistik, Leseliste und Ausgaben
 
-Öffne **Statistik → Statistik anpassen**, um Bereiche ein- oder auszublenden. Wähle für den Leseverlauf und die Leseliste bei Bedarf Jahr, Start- und Endmonat oder einen einzelnen Tag. Die gelesenen Bücher erscheinen nach Abschlussdatum mit Cover, Titel, Autor:in und gegebenenfalls Reihe und Band.
+Öffne **Statistik → Statistik anpassen**, um Bereiche ein- oder auszublenden. Wähle für den Leseverlauf und die Leseliste bei Bedarf Jahr, Start- und Endmonat oder einen einzelnen Tag. Beim Öffnen ist der aktuelle Monat vorausgewählt, wenn das laufende Jahr zur Auswahl steht. Die gelesenen Bücher erscheinen nach Abschlussdatum mit Cover, Titel, Autor:in und gegebenenfalls Reihe und Band.
 
 ![Auswahl der sichtbaren Statistikbereiche](images/v1.2.0/statistik-auswahl.jpg)
 
@@ -108,7 +110,7 @@ Unter **Buchausgaben und Abo-Entscheidungen** siehst du Monats- und Jahressummen
 
 ## Lesen in Pixeln und Seiten pro Tag
 
-Aktiviere unter **Statistik anpassen** die Bereiche **Lesetracker · Seiten pro Tag** und **Lesen in Pixeln**. Die Jahresmatrix färbt Tage nach der gelesenen Seitenzahl. Bei mehreren erfassten Jahren wählst du das Jahr aus. Der Tagesdurchschnitt für das laufende Jahr verwendet die Kalendertage vom 1. Januar bis einschließlich heute.
+Aktiviere unter **Statistik anpassen** die Bereiche **Lesetracker · Seiten pro Tag** und **Lesen in Pixeln**. Die Jahresmatrix zählt gelesene Seiten und umgerechnete Hörbuchseiten zusammen. **🔥 Lese-Streak** zeigt die aktuelle, längste und vergangene Leseserien. Bei mehreren erfassten Jahren wählst du das Jahr aus. Der Tagesdurchschnitt für das laufende Jahr verwendet die Kalendertage vom 1. Januar bis einschließlich heute.
 
 ![Lesen in Pixeln und Seiten pro Tag](images/v1.2.0/lesen-in-pixeln.jpg)
 
